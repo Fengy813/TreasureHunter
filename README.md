@@ -6,6 +6,7 @@
 
 <p align="center">
   FF14 国服卫月（Dalamud）原生挖宝统计插件 · 二次元粉彩 UI · 可折叠悬浮球<br/>
+  功能模块对齐 ACT 触发器《挖宝会计(分离版) v7.50.6》
 </p>
 
 ---
@@ -56,15 +57,27 @@ dotnet build
 
 > 前置：启动器至少运行过一次游戏，使 `%APPDATA%\XIVLauncherCN\addon\Hooks\dev\` 存在。
 
-## 安装
+## 安装（一键）
 
-把编译产物 `TreasureHunter.dll`、`TreasureHunter.json`、`Assets\` 复制到：
+**方式 A：卫月仓库安装（推荐，玩家最省事）**
+1. 游戏内 `/xlsettings` → 实验性 → 自定义插件仓库 → 添加：
+   ```
+   https://raw.githubusercontent.com/Fengy813/TreasureHunter/main/pluginmaster.json
+   ```
+2. `/xlplugins` → 可用插件 → 搜「挖宝会计」→ 安装 → 完成
+> 若 raw.githubusercontent 连不上，把 URL 前缀换成你可用的 GitHub 加速镜像即可。
 
+**方式 B：双击一键安装**
+下载 [Release 包](../../releases) 解压，双击 `一键安装.bat` → 自动识别国服/国际服启动器并复制到 devPlugins → 重启游戏。
+
+**方式 C：手动复制（兜底）**
+把 `TreasureHunter.dll`、`TreasureHunter.json`、`Assets\` 复制到：
 ```
 %APPDATA%\XIVLauncherCN\devPlugins\TreasureHunter\
 ```
+重启游戏即自动加载。
 
-重启游戏即自动加载。也可自行打包 zip + pluginmaster.json 走自定义仓库分发。
+维护者更新发布：双击 `pack-release.bat`（编译+打 Release 包+刷新 `dist/latest.zip`），把 `dist/latest.zip` 提交到仓库即完成更新推送。
 
 ## 使用
 
@@ -88,7 +101,11 @@ dotnet build
 ## 项目结构
 
 ```
-├── build.bat                  # 一键编译+部署
+├── build.bat                  # 一键编译+部署（自用）
+├── pack-release.bat           # 一键编译+打发布包+刷新dist（维护者）
+├── 一键安装.bat                # 玩家双击安装（随Release包分发）
+├── pluginmaster.json          # 自定义仓库清单
+├── dist/latest.zip            # 仓库分发包
 └── TreasureHunter/
     ├── TreasureHunter.csproj  # net10.0-windows / API15 引用
     ├── TreasureHunter.json    # 卫月插件清单

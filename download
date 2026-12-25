@@ -1,0 +1,29 @@
+# Build results
+bin/
+obj/
+out/
+dist/
+
+# IDE
+.vs/
+.vscode/
+.idea/
+*.user
+*.suo
+
+# NuGet
+packages.lock.json
+*.nupkg
+
+# OS
+Thumbs.db
+Desktop.ini
+.DS_Store
+
+# Local tooling / sandbox artifacts
+.dotnetcli/
+.fakeappdata/
+.nuget/
+acl-recovery/
+release-stage/
+TreasureHunter-release.zip
