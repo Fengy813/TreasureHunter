@@ -22,11 +22,13 @@ public class Configuration
     /// <summary>每人每图工资（万G）</summary>
     public double WagePerMapPerPerson { get; set; } = 5.0;
 
-    /// <summary>每图图钱（万G）</summary>
-    public double MapCostPerMap { get; set; } = 12.0;
-
     /// <summary>附加成本（万G）</summary>
     public double AdditionalCost { get; set; } = 0.0;
+    #endregion
+
+    #region 界面选项
+    /// <summary>掉落页只显示特殊掉落物（物品模块配置的）</summary>
+    public bool LootOnlySpecial { get; set; } = false;
     #endregion
 
     #region 模块开关
@@ -115,6 +117,10 @@ public class SessionSnapshot
 
     public double Gil { get; set; }
     public double WorkMoney { get; set; }
+
+    public double WageCost { get; set; }
+    public double TeleportCost { get; set; }
+    public double MapPurchaseCost { get; set; }
 
     public double Revenue { get; set; }
     public double Cost { get; set; }

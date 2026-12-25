@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Numerics;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface.Textures;
@@ -17,6 +18,10 @@ public class MainWindow : Window, IDisposable
     private readonly TreasureData _data;
     private readonly Plugin _plugin;
     private readonly ISharedImmediateTexture _iconTexture;
+
+    // 支出录入临时输入
+    private double _inputTeleport;
+    private double _inputMapBuy;
 
     // 粉彩主题
     private static readonly Vector4 BgColor = new(0.16f, 0.13f, 0.22f, 0.97f);
@@ -215,18 +220,11 @@ public class MainWindow : Window, IDisposable
             if (ImGui.IsItemHovered())
             {
                 ImGui.BeginTooltip();
-                if (_config.WageModuleEnabled)
-                {
-                    double wage = _config.WorkerCount * _config.WagePerMapPerPerson * _data.MapNum * 10000;
-                    double mapCost = _config.MapCostPerMap * _data.MapNum * 10000;
-                    ImGui.Text($"工资(推算): {wage:N0} G");
-                    ImGui.Text($"图钱: {mapCost:N0} G");
+                ImGui.Text($"工资支出: {_data.WageCost(_config):N0} G ({(_config.WageModuleEnabled ? "推算" : "交易记录")})");
+                ImGui.Text($"传送费: {_data.TeleportCost:N0} G");
+                ImGui.Text($"购买地图: {_data.MapPurchaseCost:N0} G");
+                if (_config.WageModuleEnabled && _config.AdditionalCost > 0)
                     ImGui.Text($"附加: {_config.AdditionalCost * 10000:N0} G");
-                }
-                else
-                {
-                    ImGui.Text($"工资(交易记录): {_data.WorkMoney:N0} G");
-                }
                 ImGui.Text($"物品加工资: {_data.TotalItemBonus(_config):N0} G");
                 ImGui.EndTooltip();
             }
@@ -238,6 +236,37 @@ public class MainWindow : Window, IDisposable
                 ImGui.TextColored(BadRed, $"{profit:N0} G");
 
             ImGui.Columns(1);
+        });
+
+        // 支出录入（传送费/购买地图）
+        DrawCard("支出记录", () =>
+        {
+            ImGui.TextColored(SubText, "传送费(G):");
+            ImGui.SameLine();
+            ImGui.PushItemWidth(120);
+            ImGui.InputDouble("##TpIn", ref _inputTeleport, 100, 500, "%.0f");
+            ImGui.PopItemWidth();
+            ImGui.SameLine();
+            if (ImGui.SmallButton("记录##tp") && _inputTeleport > 0)
+            {
+                _data.AddTeleportCost(_inputTeleport);
+                _inputTeleport = 0;
+            }
+
+            ImGui.TextColored(SubText, "买图(G):");
+            ImGui.SameLine();
+            ImGui.PushItemWidth(120);
+            ImGui.InputDouble("##MapIn", ref _inputMapBuy, 1000, 5000, "%.0f");
+            ImGui.PopItemWidth();
+            ImGui.SameLine();
+            if (ImGui.SmallButton("记录##map") && _inputMapBuy > 0)
+            {
+                _data.AddMapPurchaseCost(_inputMapBuy);
+                _inputMapBuy = 0;
+            }
+
+            ImGui.Spacing();
+            ImGui.TextColored(SubText, $"累计: 传送费 {_data.TeleportCost:N0} G　买图 {_data.MapPurchaseCost:N0} G");
         });
 
         // 当前副本
@@ -279,52 +308,68 @@ public class MainWindow : Window, IDisposable
     #region 掉落
     private void DrawLoot()
     {
-        if (_data.Items.Count == 0)
+        bool only = _config.LootOnlySpecial;
+        if (ImGui.Checkbox("只显示特殊掉落物（物品模块配置的）", ref only))
+            _config.LootOnlySpecial = only;
+        ImGui.Spacing();
+
+        // 可下滑列表区域
+        float h = Math.Max(120, ImGui.GetContentRegionAvail().Y - 46);
+        ImGui.BeginChild("LootScroll", new Vector2(0, h), false, ImGuiWindowFlags.None);
+
+        var shown = _data.Items.Where(kv => !only || _config.ItemPrices.ContainsKey(kv.Key)).ToList();
+        if (shown.Count == 0)
         {
-            ImGui.TextColored(SubText, "暂无掉落记录");
-            return;
+            ImGui.TextColored(SubText, only ? "暂无特殊掉落记录" : "暂无掉落记录");
+        }
+        else
+        {
+            DrawCard("掉落明细", () =>
+            {
+                if (ImGui.BeginTable("LootAll", 4, ImGuiTableFlags.Borders | ImGuiTableFlags.RowBg | ImGuiTableFlags.SizingFixedFit))
+                {
+                    ImGui.TableSetupColumn("物品");
+                    ImGui.TableSetupColumn("数量");
+                    ImGui.TableSetupColumn("单价(G)");
+                    ImGui.TableSetupColumn("总价(G)");
+                    ImGui.TableHeadersRow();
+                    foreach (var kv in shown)
+                    {
+                        _config.ItemPrices.TryGetValue(kv.Key, out var price);
+                        ImGui.TableNextRow();
+                        ImGui.TableNextColumn(); ImGui.Text(kv.Key);
+                        ImGui.TableNextColumn(); ImGui.Text($"x{kv.Value}");
+                        ImGui.TableNextColumn(); ImGui.Text($"{price * 10000:N0}");
+                        ImGui.TableNextColumn(); ImGui.Text($"{price * kv.Value * 10000:N0}");
+                    }
+                    ImGui.EndTable();
+                }
+                ImGui.Spacing();
+                double sum = shown.Sum(kv => kv.Value * (_config.ItemPrices.TryGetValue(kv.Key, out var p) ? p : 0) * 10000);
+                ImGui.TextColored(Butter, $"总价值: {sum:N0} G");
+            });
+
+            foreach (var key in new[] { "G8", "G10", "G12", "G14", "G15", "G17", "G18", "绿图" })
+            {
+                if (!_data.Tiers.TryGetValue(key, out var t)) continue;
+                var tierShown = t.Items.Where(kv => !only || _config.ItemPrices.ContainsKey(kv.Key)).ToList();
+                if (tierShown.Count == 0) continue;
+                if (ImGui.CollapsingHeader($"{key} 掉落 ({tierShown.Count}种)"))
+                {
+                    ImGui.Indent(8);
+                    foreach (var kv in tierShown)
+                    {
+                        ImGui.Bullet();
+                        ImGui.TextColored(TextColor, kv.Key);
+                        ImGui.SameLine(220);
+                        ImGui.TextColored(Sakura, $"x{kv.Value}");
+                    }
+                    ImGui.Unindent(8);
+                }
+            }
         }
 
-        DrawCard("全部掉落", () =>
-        {
-            if (ImGui.BeginTable("LootAll", 4, ImGuiTableFlags.Borders | ImGuiTableFlags.RowBg | ImGuiTableFlags.SizingFixedFit))
-            {
-                ImGui.TableSetupColumn("物品");
-                ImGui.TableSetupColumn("数量");
-                ImGui.TableSetupColumn("单价(G)");
-                ImGui.TableSetupColumn("总价(G)");
-                ImGui.TableHeadersRow();
-                foreach (var kv in _data.Items)
-                {
-                    _config.ItemPrices.TryGetValue(kv.Key, out var price);
-                    ImGui.TableNextRow();
-                    ImGui.TableNextColumn(); ImGui.Text(kv.Key);
-                    ImGui.TableNextColumn(); ImGui.Text($"x{kv.Value}");
-                    ImGui.TableNextColumn(); ImGui.Text($"{price * 10000:N0}");
-                    ImGui.TableNextColumn(); ImGui.Text($"{price * kv.Value * 10000:N0}");
-                }
-                ImGui.EndTable();
-            }
-            ImGui.Spacing();
-            ImGui.TextColored(Butter, $"总价值: {_data.TotalItemValue(_config):N0} G");
-        });
-
-        foreach (var key in new[] { "G8", "G10", "G12", "G14", "G15", "G17", "G18", "绿图" })
-        {
-            if (!_data.Tiers.TryGetValue(key, out var t) || t.Items.Count == 0) continue;
-            if (ImGui.CollapsingHeader($"{key} 掉落 ({t.Items.Count}种)"))
-            {
-                ImGui.Indent(8);
-                foreach (var kv in t.Items)
-                {
-                    ImGui.Bullet();
-                    ImGui.TextColored(TextColor, kv.Key);
-                    ImGui.SameLine(220);
-                    ImGui.TextColored(Sakura, $"x{kv.Value}");
-                }
-                ImGui.Unindent(8);
-            }
-        }
+        ImGui.EndChild();
     }
     #endregion
 

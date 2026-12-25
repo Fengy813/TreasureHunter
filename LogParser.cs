@@ -47,6 +47,8 @@ public class LogParser : IDisposable
     private static readonly Regex WageReceived = new(@"^从对方那里收到了(?<g>[\d,]+)金币。$", RegexOptions.Compiled);
     // 记录金币
     private static readonly Regex GilReceived = new(@"^获得了(?<g>[\d,]+)金币。$", RegexOptions.Compiled);
+    // 传送费消耗（两种常见句式）
+    private static readonly Regex TeleportFee = new(@"^(支付了(?<g>[\d,]+)金币的传送费|传送费(?<g>[\d,]+)金币已支付)。$", RegexOptions.Compiled);
     // 掉落内核
     private static readonly Regex ItemLoot = new(@"^(?<name>[^:]*?)获得了“(?<item>.+?)”×?(?<count>\d{1,4})?。$", RegexOptions.Compiled);
     // 地图数 / 各层地图数
@@ -211,6 +213,14 @@ public class LogParser : IDisposable
         if (gil.Success)
         {
             _data.AddGil(ParseGil(gil.Groups["g"].Value));
+            return;
+        }
+
+        // ---- 传送费消耗 ----
+        var tp = TeleportFee.Match(text);
+        if (tp.Success)
+        {
+            _data.AddTeleportCost(ParseGil(tp.Groups["g"].Value));
             return;
         }
 

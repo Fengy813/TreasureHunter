@@ -152,14 +152,6 @@ public class SettingsWindow : Window, IDisposable
             _config.WagePerMapPerPerson = Math.Max(0, wage);
         ImGui.PopItemWidth();
 
-        double mapCost = _config.MapCostPerMap;
-        ImGui.TextColored(TextColor, "每图图钱（万G）:");
-        ImGui.SameLine();
-        ImGui.PushItemWidth(110);
-        if (ImGui.InputDouble("##MapCost", ref mapCost, 0.5, 1, "%.2f"))
-            _config.MapCostPerMap = Math.Max(0, mapCost);
-        ImGui.PopItemWidth();
-
         double additional = _config.AdditionalCost;
         ImGui.TextColored(TextColor, "附加成本（万G）:");
         ImGui.SameLine();
@@ -202,8 +194,8 @@ public class SettingsWindow : Window, IDisposable
         ImGui.Spacing();
         ImGui.TextColored(Lavender, "当前段预览");
         double previewWage = _config.WorkerCount * _config.WagePerMapPerPerson * _plugin.DataMapNum * 10000;
-        double previewMap = _config.MapCostPerMap * _plugin.DataMapNum * 10000;
-        ImGui.TextColored(SubText, $"地图 {_plugin.DataMapNum} 张 → 推算工资 {previewWage:N0} G　图钱 {previewMap:N0} G");
+        ImGui.TextColored(SubText, $"地图 {_plugin.DataMapNum} 张 → 推算工资 {previewWage:N0} G");
+        ImGui.TextColored(SubText, "买图/传送消耗按实际记录计入（总览页支出记录）");
     }
 
     private void DrawItemPriceSettings()

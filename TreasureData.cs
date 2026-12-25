@@ -32,6 +32,12 @@ public class TreasureData
     /// <summary>交易工资记录（G，精确到个位）</summary>
     public double WorkMoney { get; set; }
 
+    /// <summary>传送费累计（G）</summary>
+    public double TeleportCost { get; set; }
+
+    /// <summary>购买地图累计（G）</summary>
+    public double MapPurchaseCost { get; set; }
+
     public DateTime StartTime { get; set; } = DateTime.Now;
     #endregion
 
@@ -127,6 +133,7 @@ public class TreasureData
     {
         MapNum = 0; GreenMapNum = 0; PortalNum = 0; BottomNum = 0; TempleNum = 0;
         Gil = 0; WorkMoney = 0;
+        TeleportCost = 0; MapPurchaseCost = 0;
         Tiers.Clear(); Floors.Clear(); Items.Clear();
         OnionSuccess = OnionFail = TuanSuccess = TuanFail = ElephantSuccess = ElephantFail = 0;
         RecruitmentText = ""; RecruitmentLeader = "";
@@ -198,6 +205,15 @@ public class TreasureData
     public void AddGil(double rawGil) => Gil += rawGil;
     public void AddWorkMoney(double rawGil) => WorkMoney += rawGil;
 
+    /// <summary>记录传送费 / 购买地图消耗（G）</summary>
+    public void AddTeleportCost(double g) => TeleportCost += g;
+    public void AddMapPurchaseCost(double g) => MapPurchaseCost += g;
+
+    /// <summary>工资支出：模块开启=推算，关闭=交易记录</summary>
+    public double WageCost(Configuration cfg) => cfg.WageModuleEnabled
+        ? cfg.WorkerCount * cfg.WagePerMapPerPerson * MapNum * 10000
+        : WorkMoney;
+
     /// <summary>选门位置记录1</summary>
     public void AddDoorPosition(string pos)
     {
@@ -259,14 +275,9 @@ public class TreasureData
 
     public double CalculateCost(Configuration cfg)
     {
-        // 总开关开启：推算工资+图钱+附加+物品加工资；关闭：交易记录工资+物品加工资
-        if (cfg.WageModuleEnabled)
-        {
-            double wage = cfg.WorkerCount * cfg.WagePerMapPerPerson * MapNum * 10000;
-            double mapCost = cfg.MapCostPerMap * MapNum * 10000;
-            return wage + mapCost + cfg.AdditionalCost * 10000 + TotalItemBonus(cfg);
-        }
-        return WorkMoney + TotalItemBonus(cfg);
+        // 工资支出 + 附加(模块开启时) + 物品加工资 + 传送费 + 购买地图
+        double add = cfg.WageModuleEnabled ? cfg.AdditionalCost * 10000 : 0;
+        return WageCost(cfg) + add + TotalItemBonus(cfg) + TeleportCost + MapPurchaseCost;
     }
 
     public double CalculateProfit(Configuration cfg) => CalculateRevenue(cfg) - CalculateCost(cfg);
@@ -298,6 +309,9 @@ public class TreasureData
             TempleNum = TempleNum,
             Gil = Gil,
             WorkMoney = WorkMoney,
+            WageCost = WageCost(cfg),
+            TeleportCost = TeleportCost,
+            MapPurchaseCost = MapPurchaseCost,
             Revenue = CalculateRevenue(cfg),
             Cost = CalculateCost(cfg),
             Profit = CalculateProfit(cfg),

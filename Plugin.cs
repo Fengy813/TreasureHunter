@@ -417,7 +417,7 @@ public sealed class Plugin : IDalamudPlugin
         try
         {
             var sb = new StringBuilder();
-            sb.AppendLine("时间,地图数,绿图数,洞数,底数,神殿数,系统金(G),工资(G),收入(G),成本(G),盈亏(G),物品,路线");
+            sb.AppendLine("时间,地图数,绿图数,洞数,底数,神殿数,系统金(G),工资交易(G),工资支出(G),传送费(G),买图(G),收入(G),成本(G),盈亏(G),物品,路线");
 
             var rows = _config.SavedSnapshots;
             if (rows.Count == 0)
@@ -429,6 +429,7 @@ public sealed class Plugin : IDalamudPlugin
                     s.Time.ToString("yyyy-MM-dd HH:mm:ss"),
                     s.MapNum, s.GreenMapNum, s.PortalNum, s.BottomNum, s.TempleNum,
                     s.Gil.ToString("F0"), s.WorkMoney.ToString("F0"),
+                    s.WageCost.ToString("F0"), s.TeleportCost.ToString("F0"), s.MapPurchaseCost.ToString("F0"),
                     s.Revenue.ToString("F0"), s.Cost.ToString("F0"), s.Profit.ToString("F0"),
                     CsvField(string.Join(" / ", s.Items)),
                     CsvField(s.RouteSummary)));

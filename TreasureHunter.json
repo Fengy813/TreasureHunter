@@ -2,7 +2,7 @@
   "Author": "TreasureHunter contributors",
   "Name": "挖宝会计",
   "InternalName": "TreasureHunter",
-  "AssemblyVersion": "1.2.0.0",
+  "AssemblyVersion": "1.3.0.0",
   "Description": "FF14挖宝会计插件 - 自动统计挖宝数据、计算盈亏、分段结算。\n\n功能:\n- 自动识别聊天日志中的挖宝事件\n- 实时统计地图数、魔纹数、物品出货、层级\n- 计算工资成本和盈亏\n- 支持分段结算\n- 自定义物品价格和工资参数\n- 发送挖宝成果汇报",
   "ApplicableVersion": "any",
   "RepoUrl": "",

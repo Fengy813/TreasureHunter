@@ -114,13 +114,11 @@ public static class ReportBuilder
         if (!anyDrop) lines.Add("暂无值钱掉落记录");
 
         // 金币与盈亏
-        lines.Add($"系统金：{d.Gil:N0} G　工资(交易)：{d.WorkMoney:N0} G");
-        if (cfg.WageModuleEnabled)
-        {
-            double wage = cfg.WorkerCount * cfg.WagePerMapPerPerson * d.MapNum * 10000;
-            double mapCost = cfg.MapCostPerMap * d.MapNum * 10000;
-            lines.Add($"工资(推算)：{wage:N0} G　图钱：{mapCost:N0} G　附加：{cfg.AdditionalCost * 10000:N0} G");
-        }
+        lines.Add($"系统金：{d.Gil:N0} G");
+        lines.Add($"工资支出：{d.WageCost(cfg):N0} G（{(cfg.WageModuleEnabled ? "推算" : "交易记录")}）");
+        lines.Add($"传送费：{d.TeleportCost:N0} G　购买地图：{d.MapPurchaseCost:N0} G");
+        if (cfg.WageModuleEnabled && cfg.AdditionalCost > 0)
+            lines.Add($"附加成本：{cfg.AdditionalCost * 10000:N0} G");
         double rev = d.CalculateRevenue(cfg), cost = d.CalculateCost(cfg), profit = rev - cost;
         lines.Add($"收入：{rev:N0} G　成本：{cost:N0} G　盈亏：{(profit >= 0 ? "+" : "")}{profit:N0} G");
 
