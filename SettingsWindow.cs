@@ -7,17 +7,13 @@ using Dalamud.Interface.Windowing;
 namespace TreasureHunter;
 
 /// <summary>
-/// 设置窗口 - 粉彩风格；工资/物品/模块/发送
+/// 设置窗口 - 粉彩风格；物品/模块/发送
 /// </summary>
 public class SettingsWindow : Window, IDisposable
 {
     private readonly Configuration _config;
     private readonly Plugin _plugin;
 
-    private int _tempWorkerCount;
-    private double _tempWagePerMap;
-    private double _tempMapCost;
-    private double _tempAdditionalCost;
     private string _newItemName = "";
     private double _newItemPrice;
     private double _newItemBonus;
@@ -44,15 +40,13 @@ public class SettingsWindow : Window, IDisposable
             MaximumSize = new Vector2(640, 950)
         };
 
-        LoadTempValues();
+        ShowCloseButton = true;
     }
 
-    private void LoadTempValues()
+    /// <summary>标题栏叉掉 → 同步配置标志</summary>
+    public override void OnClose()
     {
-        _tempWorkerCount = _config.WorkerCount;
-        _tempWagePerMap = _config.WagePerMapPerPerson;
-        _tempMapCost = _config.MapCostPerMap;
-        _tempAdditionalCost = _config.AdditionalCost;
+        _config.SettingsWindowVisible = false;
     }
 
     public override void Draw()
@@ -64,12 +58,6 @@ public class SettingsWindow : Window, IDisposable
 
         if (ImGui.BeginTabBar("SettingsTabs"))
         {
-            if (ImGui.BeginTabItem("工资"))
-            {
-                ImGui.Spacing();
-                DrawWageSettings();
-                ImGui.EndTabItem();
-            }
             if (ImGui.BeginTabItem("物品"))
             {
                 ImGui.Spacing();
@@ -130,90 +118,6 @@ public class SettingsWindow : Window, IDisposable
     }
     #endregion
 
-    private void DrawWageSettings()
-    {
-        ImGui.TextColored(Sakura, "工资配置");
-        ImGui.Spacing();
-
-        ImGui.TextColored(TextColor, "打工仔人数（不含老板）:");
-        ImGui.SameLine();
-        ImGui.PushItemWidth(90);
-        if (ImGui.InputInt("##WorkerCount", ref _tempWorkerCount, 1, 1))
-        {
-            _tempWorkerCount = Math.Clamp(_tempWorkerCount, 1, 63);
-            _config.WorkerCount = _tempWorkerCount;
-        }
-        ImGui.PopItemWidth();
-
-        ImGui.TextColored(TextColor, "每人每图工资（万G）:");
-        ImGui.SameLine();
-        ImGui.PushItemWidth(110);
-        if (ImGui.InputDouble("##WagePerMap", ref _tempWagePerMap, 0.5, 1, "%.2f"))
-        {
-            _tempWagePerMap = Math.Max(0, _tempWagePerMap);
-            _config.WagePerMapPerPerson = _tempWagePerMap;
-        }
-        ImGui.PopItemWidth();
-
-        ImGui.TextColored(TextColor, "每图图钱（万G）:");
-        ImGui.SameLine();
-        ImGui.PushItemWidth(110);
-        if (ImGui.InputDouble("##MapCost", ref _tempMapCost, 0.5, 1, "%.2f"))
-        {
-            _tempMapCost = Math.Max(0, _tempMapCost);
-            _config.MapCostPerMap = _tempMapCost;
-        }
-        ImGui.PopItemWidth();
-
-        ImGui.TextColored(TextColor, "附加成本（万G）:");
-        ImGui.SameLine();
-        ImGui.PushItemWidth(110);
-        if (ImGui.InputDouble("##AdditionalCost", ref _tempAdditionalCost, 1, 10, "%.1f"))
-        {
-            _tempAdditionalCost = Math.Max(0, _tempAdditionalCost);
-            _config.AdditionalCost = _tempAdditionalCost;
-        }
-        ImGui.PopItemWidth();
-
-        bool useRecorded = _config.UseRecordedWage;
-        if (ImGui.Checkbox("成本用交易记录工资（代替按人数推算）", ref useRecorded))
-            _config.UseRecordedWage = useRecorded;
-
-        ImGui.Spacing();
-        ImGui.Separator();
-        ImGui.Spacing();
-
-        ImGui.TextColored(Sky, "工资计算器");
-        ImGui.TextColored(SubText, "由「一车总图 + 每人总工资」反推每人每图工资:");
-
-        int tempTotalMaps = 50;
-        double tempTotalWagePerPerson = 200;
-
-        ImGui.TextColored(TextColor, "一车总图:");
-        ImGui.SameLine();
-        ImGui.PushItemWidth(90);
-        ImGui.InputInt("##CalcTotalMaps", ref tempTotalMaps);
-        ImGui.PopItemWidth();
-
-        ImGui.TextColored(TextColor, "每人总工资（万G）:");
-        ImGui.SameLine();
-        ImGui.PushItemWidth(110);
-        ImGui.InputDouble("##CalcTotalWage", ref tempTotalWagePerPerson, 10, 50, "%.0f");
-        ImGui.PopItemWidth();
-
-        if (tempTotalMaps > 0)
-        {
-            double perMap = tempTotalWagePerPerson / tempTotalMaps;
-            ImGui.TextColored(Mint, $"→ 每人每图: {perMap:F1} 万G");
-            ImGui.SameLine();
-            if (ImGui.SmallButton("应用"))
-            {
-                _tempWagePerMap = perMap;
-                _config.WagePerMapPerPerson = _tempWagePerMap;
-            }
-        }
-    }
-
     private void DrawItemPriceSettings()
     {
         ImGui.TextColored(Sakura, "物品价格管理");
@@ -222,7 +126,7 @@ public class SettingsWindow : Window, IDisposable
         ImGui.BeginChild("ItemList", new Vector2(0, 220), true);
 
         if (_config.ItemPrices.Count == 0)
-            ImGui.TextColored(SubText, "还没有配置物品，在下方添加吧~");
+            ImGui.TextColored(SubText, "暂无配置物品，请在下方添加");
 
         var itemsToRemove = new List<string>();
         foreach (var kv in _config.ItemPrices)
@@ -235,9 +139,9 @@ public class SettingsWindow : Window, IDisposable
             ImGui.Bullet();
             ImGui.TextColored(TextColor, name);
             ImGui.SameLine(150);
-            ImGui.TextColored(Sky, $"单价: {price:N0}万");
+            ImGui.TextColored(Sky, $"单价: {price:N0}万G");
             ImGui.SameLine(280);
-            ImGui.TextColored(Mint, $"加工资: {bonus:N0}万");
+            ImGui.TextColored(Mint, $"加工资: {bonus:N0}万G");
             ImGui.SameLine(410);
             if (ImGui.SmallButton($"删除##{name}"))
                 itemsToRemove.Add(name);
@@ -270,7 +174,7 @@ public class SettingsWindow : Window, IDisposable
         ImGui.InputDouble("##NewItemPrice", ref _newItemPrice, 10, 100, "%.0f");
         ImGui.PopItemWidth();
 
-        ImGui.TextColored(TextColor, "加工资（万G/人）:");
+        ImGui.TextColored(TextColor, "加工资（万G/次）:");
         ImGui.SameLine();
         ImGui.PushItemWidth(100);
         ImGui.InputDouble("##NewItemBonus", ref _newItemBonus, 1, 10, "%.0f");

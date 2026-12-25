@@ -99,6 +99,8 @@ public sealed class Plugin : IDalamudPlugin
         _windowSystem.AddWindow(_settingsWindow);
         _windowSystem.AddWindow(_floatBall);
 
+        _settingsWindow.IsOpen = _config.SettingsWindowVisible;
+
         // 监听主面板折叠
         _mainWindow.IsOpen = _config.MainWindowVisible;
         _floatBall.IsOpen = !_config.MainWindowVisible;
@@ -192,7 +194,7 @@ public sealed class Plugin : IDalamudPlugin
 
             case "settings":
             case "config":
-                _config.SettingsWindowVisible = !_config.SettingsWindowVisible;
+                ToggleSettings();
                 break;
 
             case "split":
@@ -299,7 +301,7 @@ public sealed class Plugin : IDalamudPlugin
             : $"{snapshot.Profit:N0}";
 
         _chatGui.Print($"[挖宝会计] 分段 #{_config.SavedSnapshots.Count} 已保存！" +
-                       $"本段: {snapshot.MapNum}图 {snapshot.PortalNum}洞 {snapshot.BottomNum}底, 盈亏:{profitStr}万G");
+                       $"本段: {snapshot.MapNum}图 {snapshot.PortalNum}洞 {snapshot.BottomNum}底, 盈亏:{profitStr} G");
 
         _log.Info($"分段 #{_config.SavedSnapshots.Count} 已保存");
     }
@@ -370,6 +372,15 @@ public sealed class Plugin : IDalamudPlugin
     public void SendResult() => SendReport("e");
 
     /// <summary>
+    /// 设置窗口开关（配置标志与窗口状态同步）
+    /// </summary>
+    public void ToggleSettings()
+    {
+        _config.SettingsWindowVisible = !_config.SettingsWindowVisible;
+        _settingsWindow.IsOpen = _config.SettingsWindowVisible;
+    }
+
+    /// <summary>
     /// 设置页测试邮差连接
     /// </summary>
     public void TestPostNamazu()
@@ -403,7 +414,7 @@ public sealed class Plugin : IDalamudPlugin
         try
         {
             var sb = new StringBuilder();
-            sb.AppendLine("时间,地图数,绿图数,洞数,底数,神殿数,系统金(万),工资(万),收入(万),成本(万),盈亏(万),物品,路线");
+            sb.AppendLine("时间,地图数,绿图数,洞数,底数,神殿数,系统金(G),工资(G),收入(G),成本(G),盈亏(G),物品,路线");
 
             var rows = _config.SavedSnapshots;
             if (rows.Count == 0)
@@ -414,8 +425,8 @@ public sealed class Plugin : IDalamudPlugin
                 sb.AppendLine(string.Join(",",
                     s.Time.ToString("yyyy-MM-dd HH:mm:ss"),
                     s.MapNum, s.GreenMapNum, s.PortalNum, s.BottomNum, s.TempleNum,
-                    s.Gil.ToString("F2"), s.WorkMoney.ToString("F2"),
-                    s.Revenue.ToString("F2"), s.Cost.ToString("F2"), s.Profit.ToString("F2"),
+                    s.Gil.ToString("F0"), s.WorkMoney.ToString("F0"),
+                    s.Revenue.ToString("F0"), s.Cost.ToString("F0"), s.Profit.ToString("F0"),
                     CsvField(string.Join(" / ", s.Items)),
                     CsvField(s.RouteSummary)));
             }
@@ -473,6 +484,7 @@ public sealed class Plugin : IDalamudPlugin
     private void OpenConfigUI()
     {
         _config.SettingsWindowVisible = true;
+        _settingsWindow.IsOpen = true;
     }
 
     #endregion
@@ -485,8 +497,6 @@ public sealed class Plugin : IDalamudPlugin
 
     private void DrawUI()
     {
-        // 设置窗口以配置标志为唯一状态源（主面板按钮/命令/插件配置入口共用）
-        _settingsWindow.IsOpen = _config.SettingsWindowVisible;
         _windowSystem.Draw();
     }
 

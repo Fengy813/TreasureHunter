@@ -13,20 +13,7 @@ public class Configuration
     public int Version { get; set; } = 2;
 
     #region 工资设置
-    /// <summary>打工仔人数（不含老板）</summary>
-    public int WorkerCount { get; set; } = 7;
-
-    /// <summary>每人每图工资（万G）</summary>
-    public double WagePerMapPerPerson { get; set; } = 5.0;
-
-    /// <summary>每图图钱（万G）</summary>
-    public double MapCostPerMap { get; set; } = 12.0;
-
-    /// <summary>附加成本（万G）</summary>
-    public double AdditionalCost { get; set; } = 0.0;
-
-    /// <summary>成本口径：用交易记录的工资(tb_workmoney)代替按人数推算</summary>
-    public bool UseRecordedWage { get; set; } = false;
+    // 工资以游戏内交易记录为准（收到/支付金币日志），不再手动配置工资参数
     #endregion
 
     #region 模块开关
@@ -87,7 +74,7 @@ public class Configuration
         { "靛蓝斜纹布", 15 },
     };
 
-    /// <summary>物品出货后每个打工仔额外加工资（万G）</summary>
+    /// <summary>物品出货后额外加工资（万G/次）</summary>
     public Dictionary<string, double> ItemBonusWage { get; set; } = new()
     {
         { "半角菌", 100 },

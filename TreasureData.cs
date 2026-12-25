@@ -26,10 +26,10 @@ public class TreasureData
     /// <summary>神殿数</summary>
     public int TempleNum { get; set; }
 
-    /// <summary>系统金（万G）</summary>
+    /// <summary>系统金（G，精确到个位）</summary>
     public double Gil { get; set; }
 
-    /// <summary>交易工资记录（万G）</summary>
+    /// <summary>交易工资记录（G，精确到个位）</summary>
     public double WorkMoney { get; set; }
 
     public DateTime StartTime { get; set; } = DateTime.Now;
@@ -81,10 +81,10 @@ public class TreasureData
     }
 
     public double TotalItemValue(Configuration cfg) =>
-        Items.Sum(kv => kv.Value * (cfg.ItemPrices.TryGetValue(kv.Key, out var p) ? p : 0));
+        Items.Sum(kv => kv.Value * (cfg.ItemPrices.TryGetValue(kv.Key, out var p) ? p : 0) * 10000);
 
     public double TotalItemBonus(Configuration cfg) =>
-        Items.Sum(kv => kv.Value * (cfg.ItemBonusWage.TryGetValue(kv.Key, out var b) ? b : 0) * cfg.WorkerCount);
+        Items.Sum(kv => kv.Value * (cfg.ItemBonusWage.TryGetValue(kv.Key, out var b) ? b : 0) * 10000);
     #endregion
 
     #region 额外怪（洋葱/宝团/大象 成功/失败）
@@ -194,9 +194,9 @@ public class TreasureData
         Events.Add(new TreasureEvent { Time = DateTime.Now, Type = TreasureEventType.BottomReached, Description = $"下底 {BottomNum}" });
     }
 
-    /// <summary>记录金币 / 记录工资（输入为原始金币数）</summary>
-    public void AddGil(double rawGil) => Gil += rawGil / 10000.0;
-    public void AddWorkMoney(double rawGil) => WorkMoney += rawGil / 10000.0;
+    /// <summary>记录金币 / 记录工资（原始金币数，精确到个位）</summary>
+    public void AddGil(double rawGil) => Gil += rawGil;
+    public void AddWorkMoney(double rawGil) => WorkMoney += rawGil;
 
     /// <summary>选门位置记录1</summary>
     public void AddDoorPosition(string pos)
@@ -259,11 +259,8 @@ public class TreasureData
 
     public double CalculateCost(Configuration cfg)
     {
-        double wage = cfg.UseRecordedWage
-            ? WorkMoney
-            : cfg.WorkerCount * cfg.WagePerMapPerPerson * MapNum;
-        double mapCost = cfg.MapCostPerMap * MapNum;
-        return wage + mapCost + cfg.AdditionalCost + TotalItemBonus(cfg);
+        // 成本 = 交易记录工资 + 物品加工资
+        return WorkMoney + TotalItemBonus(cfg);
     }
 
     public double CalculateProfit(Configuration cfg) => CalculateRevenue(cfg) - CalculateCost(cfg);

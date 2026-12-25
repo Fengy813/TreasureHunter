@@ -52,6 +52,13 @@ public class MainWindow : Window, IDisposable
         };
 
         IsOpen = config.MainWindowVisible;
+        ShowCloseButton = true;
+    }
+
+    /// <summary>标题栏叉掉 → 恢复悬浮球</summary>
+    public override void OnClose()
+    {
+        _plugin.CollapseToBall();
     }
 
     public override void Draw()
@@ -154,7 +161,7 @@ public class MainWindow : Window, IDisposable
 
         dl.AddText(pos + new Vector2(54, 10), ImGui.ColorConvertFloat4ToU32(Plum), "挖宝会计");
         dl.AddText(pos + new Vector2(54, 30), ImGui.ColorConvertFloat4ToU32(new Vector4(0.35f, 0.25f, 0.42f, 1f)),
-            "今天的挖宝也元气满满~");
+            "挖宝数据自动统计");
 
         ImGui.Dummy(new Vector2(w, h));
 
@@ -189,16 +196,16 @@ public class MainWindow : Window, IDisposable
         ImGui.PopStyleColor();
         ImGui.Spacing();
 
-        DrawCard("小钱钱", () =>
+        DrawCard("金币与盈亏", () =>
         {
             ImGui.Columns(2, "money", false);
             ImGui.SetColumnWidth(0, 190);
 
             ImGui.TextColored(SubText, "系统金");
-            ImGui.TextColored(Butter, $"{_data.Gil:N0} 万G");
+            ImGui.TextColored(Butter, $"{_data.Gil:N0} G");
             ImGui.Spacing();
             ImGui.TextColored(SubText, "工资(交易记录)");
-            ImGui.TextColored(Sky, $"{_data.WorkMoney:N0} 万G");
+            ImGui.TextColored(Sky, $"{_data.WorkMoney:N0} G");
 
             ImGui.NextColumn();
 
@@ -207,13 +214,13 @@ public class MainWindow : Window, IDisposable
             double profit = rev - cost;
 
             ImGui.TextColored(SubText, "收入 / 成本");
-            ImGui.TextColored(TextColor, $"{rev:N0} / {cost:N0} 万");
+            ImGui.TextColored(TextColor, $"{rev:N0} / {cost:N0} G");
             ImGui.Spacing();
             ImGui.TextColored(SubText, "盈亏");
             if (profit >= 0)
-                ImGui.TextColored(GoodGreen, $"+{profit:N0} 万G  UP!");
+                ImGui.TextColored(GoodGreen, $"+{profit:N0} G");
             else
-                ImGui.TextColored(BadRed, $"{profit:N0} 万G  orz");
+                ImGui.TextColored(BadRed, $"{profit:N0} G");
 
             ImGui.Columns(1);
         });
@@ -259,7 +266,7 @@ public class MainWindow : Window, IDisposable
     {
         if (_data.Items.Count == 0)
         {
-            ImGui.TextColored(SubText, "还没有出货喵~ 再挖挖看!");
+            ImGui.TextColored(SubText, "暂无掉落记录");
             return;
         }
 
@@ -269,8 +276,8 @@ public class MainWindow : Window, IDisposable
             {
                 ImGui.TableSetupColumn("物品");
                 ImGui.TableSetupColumn("数量");
-                ImGui.TableSetupColumn("单价");
-                ImGui.TableSetupColumn("总价");
+                ImGui.TableSetupColumn("单价(G)");
+                ImGui.TableSetupColumn("总价(G)");
                 ImGui.TableHeadersRow();
                 foreach (var kv in _data.Items)
                 {
@@ -278,13 +285,13 @@ public class MainWindow : Window, IDisposable
                     ImGui.TableNextRow();
                     ImGui.TableNextColumn(); ImGui.Text(kv.Key);
                     ImGui.TableNextColumn(); ImGui.Text($"x{kv.Value}");
-                    ImGui.TableNextColumn(); ImGui.Text($"{price:N0}");
-                    ImGui.TableNextColumn(); ImGui.Text($"{price * kv.Value:N0}");
+                    ImGui.TableNextColumn(); ImGui.Text($"{price * 10000:N0}");
+                    ImGui.TableNextColumn(); ImGui.Text($"{price * kv.Value * 10000:N0}");
                 }
                 ImGui.EndTable();
             }
             ImGui.Spacing();
-            ImGui.TextColored(Butter, $"总价值: {_data.TotalItemValue(_config):N0} 万G");
+            ImGui.TextColored(Butter, $"总价值: {_data.TotalItemValue(_config):N0} G");
         });
 
         foreach (var key in new[] { "G8", "G10", "G12", "G14", "G15", "G17", "G18", "绿图" })
@@ -313,7 +320,7 @@ public class MainWindow : Window, IDisposable
         {
             if (_data.Floors.Count == 0)
             {
-                ImGui.TextColored(SubText, "还没进过神殿轮盘~");
+                ImGui.TextColored(SubText, "暂无神殿轮盘记录");
             }
             else
             {
@@ -337,7 +344,7 @@ public class MainWindow : Window, IDisposable
                 ImGui.SameLine(60);
                 ImGui.TextWrapped(string.Join(" / ", kv.Value.DoorRuns));
             }
-            if (!any) ImGui.TextColored(SubText, "还没有选门记录~");
+            if (!any) ImGui.TextColored(SubText, "暂无选门记录");
         });
 
         DrawCard("下底统计", () =>
@@ -349,7 +356,7 @@ public class MainWindow : Window, IDisposable
                 any = true;
                 ImGui.TextColored(TextColor, $"{kv.Key}　选门底 {kv.Value.XmBottom}　转盘底 {kv.Value.ZpBottom}");
             }
-            if (!any) ImGui.TextColored(SubText, "还没下过底~ 加油!");
+            if (!any) ImGui.TextColored(SubText, "暂无下底记录");
         });
 
         DrawCard("额外怪 (成功/失败)", () =>
@@ -383,7 +390,7 @@ public class MainWindow : Window, IDisposable
 
         if (_config.SavedSnapshots.Count == 0)
         {
-            ImGui.TextColored(SubText, "还没有分段记录~ 点「分段」保存一段战绩!");
+            ImGui.TextColored(SubText, "暂无分段记录");
             return;
         }
 
@@ -393,7 +400,7 @@ public class MainWindow : Window, IDisposable
             DrawCard($"#{i + 1}　{s.Time:MM-dd HH:mm}", () =>
             {
                 ImGui.TextColored(TextColor, $"{s.MapNum}图　{s.GreenMapNum}绿　{s.PortalNum}洞　{s.BottomNum}底　{s.TempleNum}神殿");
-                ImGui.TextColored(s.Profit >= 0 ? GoodGreen : BadRed, $"盈亏 {(s.Profit >= 0 ? "+" : "")}{s.Profit:N0} 万G");
+                ImGui.TextColored(s.Profit >= 0 ? GoodGreen : BadRed, $"盈亏 {(s.Profit >= 0 ? "+" : "")}{s.Profit:N0} G");
                 if (s.Items.Count > 0)
                     ImGui.TextColored(SubText, string.Join("　", s.Items));
                 if (!string.IsNullOrEmpty(s.RouteSummary))
@@ -430,7 +437,7 @@ public class MainWindow : Window, IDisposable
         ImGui.PushStyleColor(ImGuiCol.Button, new Vector4(0.62f, 0.50f, 0.80f, 1f));
         ImGui.PushStyleColor(ImGuiCol.ButtonHovered, new Vector4(0.72f, 0.60f, 0.90f, 1f));
         if (ImGui.Button("设置", new Vector2(btnW, btnH)))
-            _config.SettingsWindowVisible = !_config.SettingsWindowVisible;
+            _plugin.ToggleSettings();
         ImGui.PopStyleColor(2);
     }
     #endregion

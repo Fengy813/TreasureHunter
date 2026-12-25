@@ -111,12 +111,12 @@ public static class ReportBuilder
             var line = ItemLine(t.Items);
             if (line.Length > 0) { lines.Add($"本次{key}掉落内容：{line}"); anyDrop = true; }
         }
-        if (!anyDrop) lines.Add("似乎还没有值钱的掉落物…");
+        if (!anyDrop) lines.Add("暂无值钱掉落记录");
 
         // 金币与盈亏
-        lines.Add($"系统金：{d.Gil:N0}万　工资(交易)：{d.WorkMoney:N0}万");
+        lines.Add($"系统金：{d.Gil:N0} G　工资(交易)：{d.WorkMoney:N0} G");
         double rev = d.CalculateRevenue(cfg), cost = d.CalculateCost(cfg), profit = rev - cost;
-        lines.Add($"收入：{rev:N0}万　成本：{cost:N0}万　盈亏：{(profit >= 0 ? "+" : "")}{profit:N0}万");
+        lines.Add($"收入：{rev:N0} G　成本：{cost:N0} G　盈亏：{(profit >= 0 ? "+" : "")}{profit:N0} G");
 
         return lines;
     }
