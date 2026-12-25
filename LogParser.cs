@@ -219,6 +219,8 @@ public class LogParser : IDisposable
         if (loot.Success)
         {
             var item = loot.Groups["item"].Value;
+            // 只统计：水晶晶簇 + 物品模块配置的特殊掉落物（其余忽略）
+            if (item != "水晶晶簇" && !_config.ItemPrices.ContainsKey(item)) return;
             int count = 1;
             if (loot.Groups["count"].Success) int.TryParse(loot.Groups["count"].Value, out count);
             if (count < 1) count = 1;

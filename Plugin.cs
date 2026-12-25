@@ -394,6 +394,9 @@ public sealed class Plugin : IDalamudPlugin
 
     public string BridgeStatus => _bridge.Status;
 
+    /// <summary>当前段地图数（设置页预览用）</summary>
+    public int DataMapNum => _data.MapNum;
+
     public void RefreshBridge() => _bridge.ProbeIpc();
 
     #region 成果导出

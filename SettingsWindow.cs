@@ -28,8 +28,7 @@ public class SettingsWindow : Window, IDisposable
 
     public SettingsWindow(Plugin plugin, Configuration config)
         : base("挖宝会计 - 设置 ##TreasureHunterSettings",
-               ImGuiWindowFlags.NoScrollbar |
-               ImGuiWindowFlags.AlwaysAutoResize)
+               ImGuiWindowFlags.None)
     {
         _plugin = plugin;
         _config = config;
@@ -37,7 +36,7 @@ public class SettingsWindow : Window, IDisposable
         SizeConstraints = new WindowSizeConstraints
         {
             MinimumSize = new Vector2(440, 400),
-            MaximumSize = new Vector2(640, 950)
+            MaximumSize = new Vector2(1000, 1400)
         };
 
         ShowCloseButton = true;
@@ -58,6 +57,12 @@ public class SettingsWindow : Window, IDisposable
 
         if (ImGui.BeginTabBar("SettingsTabs"))
         {
+            if (ImGui.BeginTabItem("工资"))
+            {
+                ImGui.Spacing();
+                DrawWageSettings();
+                ImGui.EndTabItem();
+            }
             if (ImGui.BeginTabItem("物品"))
             {
                 ImGui.Spacing();
@@ -117,6 +122,89 @@ public class SettingsWindow : Window, IDisposable
         ImGui.PopStyleColor(10);
     }
     #endregion
+
+    private void DrawWageSettings()
+    {
+        ImGui.TextColored(Sakura, "工资计算模块");
+        ImGui.Spacing();
+
+        bool enabled = _config.WageModuleEnabled;
+        if (ImGui.Checkbox("启用工资计算（总开关）", ref enabled))
+            _config.WageModuleEnabled = enabled;
+        ImGui.TextColored(SubText, "关闭时成本按交易记录工资计算；开启后按下列参数推算");
+        ImGui.Spacing();
+
+        ImGui.BeginDisabled(!enabled);
+
+        int workers = _config.WorkerCount;
+        ImGui.TextColored(TextColor, "打工仔人数（不含老板）:");
+        ImGui.SameLine();
+        ImGui.PushItemWidth(90);
+        if (ImGui.InputInt("##WorkerCount", ref workers, 1, 1))
+            _config.WorkerCount = Math.Clamp(workers, 1, 63);
+        ImGui.PopItemWidth();
+
+        double wage = _config.WagePerMapPerPerson;
+        ImGui.TextColored(TextColor, "每人每图工资（万G）:");
+        ImGui.SameLine();
+        ImGui.PushItemWidth(110);
+        if (ImGui.InputDouble("##WagePerMap", ref wage, 0.5, 1, "%.2f"))
+            _config.WagePerMapPerPerson = Math.Max(0, wage);
+        ImGui.PopItemWidth();
+
+        double mapCost = _config.MapCostPerMap;
+        ImGui.TextColored(TextColor, "每图图钱（万G）:");
+        ImGui.SameLine();
+        ImGui.PushItemWidth(110);
+        if (ImGui.InputDouble("##MapCost", ref mapCost, 0.5, 1, "%.2f"))
+            _config.MapCostPerMap = Math.Max(0, mapCost);
+        ImGui.PopItemWidth();
+
+        double additional = _config.AdditionalCost;
+        ImGui.TextColored(TextColor, "附加成本（万G）:");
+        ImGui.SameLine();
+        ImGui.PushItemWidth(110);
+        if (ImGui.InputDouble("##AdditionalCost", ref additional, 1, 10, "%.1f"))
+            _config.AdditionalCost = Math.Max(0, additional);
+        ImGui.PopItemWidth();
+
+        ImGui.Spacing();
+        ImGui.Separator();
+        ImGui.Spacing();
+        ImGui.TextColored(Sky, "工资计算器");
+        ImGui.TextColored(SubText, "由「一车总图 + 每人总工资」反推每人每图工资:");
+
+        int totalMaps = 50;
+        double totalWage = 200;
+        ImGui.TextColored(TextColor, "一车总图:");
+        ImGui.SameLine();
+        ImGui.PushItemWidth(90);
+        ImGui.InputInt("##CalcTotalMaps", ref totalMaps);
+        ImGui.PopItemWidth();
+        ImGui.TextColored(TextColor, "每人总工资（万G）:");
+        ImGui.SameLine();
+        ImGui.PushItemWidth(110);
+        ImGui.InputDouble("##CalcTotalWage", ref totalWage, 10, 50, "%.0f");
+        ImGui.PopItemWidth();
+        if (totalMaps > 0)
+        {
+            double perMap = totalWage / totalMaps;
+            ImGui.TextColored(Mint, $"→ 每人每图: {perMap:F1} 万G");
+            ImGui.SameLine();
+            if (ImGui.SmallButton("应用"))
+                _config.WagePerMapPerPerson = perMap;
+        }
+
+        ImGui.EndDisabled();
+
+        ImGui.Spacing();
+        ImGui.Separator();
+        ImGui.Spacing();
+        ImGui.TextColored(Lavender, "当前段预览");
+        double previewWage = _config.WorkerCount * _config.WagePerMapPerPerson * _plugin.DataMapNum * 10000;
+        double previewMap = _config.MapCostPerMap * _plugin.DataMapNum * 10000;
+        ImGui.TextColored(SubText, $"地图 {_plugin.DataMapNum} 张 → 推算工资 {previewWage:N0} G　图钱 {previewMap:N0} G");
+    }
 
     private void DrawItemPriceSettings()
     {

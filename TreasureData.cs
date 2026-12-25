@@ -259,7 +259,13 @@ public class TreasureData
 
     public double CalculateCost(Configuration cfg)
     {
-        // 成本 = 交易记录工资 + 物品加工资
+        // 总开关开启：推算工资+图钱+附加+物品加工资；关闭：交易记录工资+物品加工资
+        if (cfg.WageModuleEnabled)
+        {
+            double wage = cfg.WorkerCount * cfg.WagePerMapPerPerson * MapNum * 10000;
+            double mapCost = cfg.MapCostPerMap * MapNum * 10000;
+            return wage + mapCost + cfg.AdditionalCost * 10000 + TotalItemBonus(cfg);
+        }
         return WorkMoney + TotalItemBonus(cfg);
     }
 

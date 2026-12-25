@@ -35,9 +35,6 @@ public class MainWindow : Window, IDisposable
 
     public MainWindow(Plugin plugin, Configuration config, TreasureData data, ISharedImmediateTexture iconTexture)
         : base("挖宝会计 ##TreasureHunter",
-               ImGuiWindowFlags.NoScrollbar |
-               ImGuiWindowFlags.NoScrollWithMouse |
-               ImGuiWindowFlags.AlwaysAutoResize |
                ImGuiWindowFlags.NoCollapse)
     {
         _plugin = plugin;
@@ -47,8 +44,8 @@ public class MainWindow : Window, IDisposable
 
         SizeConstraints = new WindowSizeConstraints
         {
-            MinimumSize = new Vector2(400, 320),
-            MaximumSize = new Vector2(560, 950)
+            MinimumSize = new Vector2(360, 320),
+            MaximumSize = new Vector2(1200, 1600)
         };
 
         IsOpen = config.MainWindowVisible;
@@ -215,6 +212,24 @@ public class MainWindow : Window, IDisposable
 
             ImGui.TextColored(SubText, "收入 / 成本");
             ImGui.TextColored(TextColor, $"{rev:N0} / {cost:N0} G");
+            if (ImGui.IsItemHovered())
+            {
+                ImGui.BeginTooltip();
+                if (_config.WageModuleEnabled)
+                {
+                    double wage = _config.WorkerCount * _config.WagePerMapPerPerson * _data.MapNum * 10000;
+                    double mapCost = _config.MapCostPerMap * _data.MapNum * 10000;
+                    ImGui.Text($"工资(推算): {wage:N0} G");
+                    ImGui.Text($"图钱: {mapCost:N0} G");
+                    ImGui.Text($"附加: {_config.AdditionalCost * 10000:N0} G");
+                }
+                else
+                {
+                    ImGui.Text($"工资(交易记录): {_data.WorkMoney:N0} G");
+                }
+                ImGui.Text($"物品加工资: {_data.TotalItemBonus(_config):N0} G");
+                ImGui.EndTooltip();
+            }
             ImGui.Spacing();
             ImGui.TextColored(SubText, "盈亏");
             if (profit >= 0)

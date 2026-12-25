@@ -13,7 +13,20 @@ public class Configuration
     public int Version { get; set; } = 2;
 
     #region 工资设置
-    // 工资以游戏内交易记录为准（收到/支付金币日志），不再手动配置工资参数
+    /// <summary>工资计算模块总开关（关闭时成本=交易记录工资+物品加工资）</summary>
+    public bool WageModuleEnabled { get; set; } = false;
+
+    /// <summary>打工仔人数（不含老板）</summary>
+    public int WorkerCount { get; set; } = 7;
+
+    /// <summary>每人每图工资（万G）</summary>
+    public double WagePerMapPerPerson { get; set; } = 5.0;
+
+    /// <summary>每图图钱（万G）</summary>
+    public double MapCostPerMap { get; set; } = 12.0;
+
+    /// <summary>附加成本（万G）</summary>
+    public double AdditionalCost { get; set; } = 0.0;
     #endregion
 
     #region 模块开关
