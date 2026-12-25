@@ -1,0 +1,375 @@
+using System;
+using System.Collections.Generic;
+using System.Text.RegularExpressions;
+using Dalamud.Game.Chat;
+using Dalamud.Game.Text;
+using Dalamud.Plugin.Services;
+
+namespace TreasureHunter;
+
+/// <summary>
+/// 聊天日志解析器 - 正则与状态机对齐 ACT 挖宝会计(分离版) v7.50.6
+/// ACT行前缀(^.{14} ChatLog 00:xxxx::)在插件内不需要，直接匹配消息文本；
+/// 默语命令(0038)限定Echo频道，小队查询(000E)限定Party频道。
+/// </summary>
+public class LogParser : IDisposable
+{
+    private readonly IChatGui _chatGui;
+    private readonly Configuration _config;
+    private readonly TreasureData _data;
+
+    /// <summary>需要默语输出的提示</summary>
+    public event Action<string>? Echo;
+    /// <summary>查询触发（channel: e/p）</summary>
+    public event Action<string>? Query;
+    /// <summary>重置完成</summary>
+    public event Action? ResetDone;
+    /// <summary>门发光</summary>
+    public event Action<string>? DoorGlow;
+    /// <summary>roll点提醒</summary>
+    public event Action? RollReminder;
+    /// <summary>出洞计图</summary>
+    public event Action<string>? DutyEnd;
+
+    private DateTime _lastRollRemind = DateTime.MinValue;
+
+    #region 正则（对齐XML）
+    // 1.0手动重置
+    private static readonly Regex ManualReset = new(@"^(挖宝|手动|金币)重置$", RegexOptions.Compiled);
+    // 4.5手动设置地图数
+    private static readonly Regex MapAdjust = new(@"^地图(?<op>[+\-*])(?<n>\d{0,3})$", RegexOptions.Compiled);
+    private static readonly Regex MapSet = new(@"^地图(?<n>\d{1,3})$", RegexOptions.Compiled);
+    // 4.6手动设置招募内容
+    private static readonly Regex RecruitSet = new(@"^招募(内容)?(：|:| )(?<text>.*)$", RegexOptions.Compiled);
+    // 6.3/6.4 查询
+    private static readonly Regex QueryCmd = new(@"^((挖宝|掉落|寻宝)(查询|统计)|(查询|统计)(挖宝|掉落|寻宝))$", RegexOptions.Compiled);
+    // 1.5记录工资
+    private static readonly Regex WageReceived = new(@"^从对方那里收到了(?<g>[\d,]+)金币。$", RegexOptions.Compiled);
+    // 1.4记录金币
+    private static readonly Regex GilReceived = new(@"^获得了(?<g>[\d,]+)金币。$", RegexOptions.Compiled);
+    // 掉落内核
+    private static readonly Regex ItemLoot = new(@"^(?<name>[^:]*?)获得了“(?<item>.+?)”×?(?<count>\d{1,4})?。$", RegexOptions.Compiled);
+    // 4.0地图数 / 各层地图数
+    private static readonly Regex MapDone = new(@"^将陷阱引来的魔物全部打倒了！$", RegexOptions.Compiled);
+    // 启动 / 神殿数量 / 4.1绿图
+    private static readonly Regex DutyStart = new(@"^“(?<name>.+?)”任务开始。$", RegexOptions.Compiled);
+    // 4.3出洞计图 / 8.失败记录
+    private static readonly Regex DutyEndRe = new(@"^“(?<name>.+?)”任务结束了。$", RegexOptions.Compiled);
+    // 5.0魔纹
+    private static readonly Regex Portal = new(@"^通往宝物库的传送魔纹出现了！$", RegexOptions.Compiled);
+    // 4.4最终区
+    private static readonly Regex FinalUnlock = new(@"^(最终区|最终闸区)的封锁解除了……$", RegexOptions.Compiled);
+    // 选门位置记录1
+    private static readonly Regex DoorPos = new(@"^(打开了通往|距)第(?<pos>[^闸]+?)闸?区(的大门！|被封锁还有)", RegexOptions.Compiled);
+    // 全神殿计算 / 2.层数记录
+    private static readonly Regex FloorRitual = new(@"(发动了)?(?<yishi>下级召唤|小梦怡情|中级召唤|中梦悦性|上级召唤|大梦安神|召唤式变动|特殊召唤|奇梦抚心|召唤失败)(，|！)", RegexOptions.Compiled);
+    // 各层下底boss
+    private static readonly Regex BossDown = new(@"将(?<boss>.+?)打倒了。", RegexOptions.Compiled);
+    // 2.0招募进组重置
+    private static readonly Regex JoinRecruit = new(@"^加入了(?<leader>.{1,10})组建的“(?<text>.*)”(队伍|队员招募用的团队[ABC]队伍)。$", RegexOptions.Compiled);
+    // 2.1自开招募重置
+    private static readonly Regex SelfRecruit = new(@"^开始招募队员。$", RegexOptions.Compiled);
+    // 2.2加入小队重置
+    private static readonly Regex JoinParty = new(@"^加入了(?<leader>.{1,10})的小队。$", RegexOptions.Compiled);
+    // 7.0/7.1 roll提醒
+    private static readonly Regex RollHint = new(@"^(好像还有没拿走的财宝……|无法执行，尚未完成分配。)$", RegexOptions.Compiled);
+    // 8.0门发光
+    private static readonly Regex DoorGlowRe = new(@"(?<door>.+?)的门发光了", RegexOptions.Compiled);
+    #endregion
+
+    #region 副本名 -> (层, 是否神殿)
+    private static readonly Dictionary<string, (string tier, bool temple)> DungeonMap = new()
+    {
+        { "水城宝物库", ("G8", false) },
+        { "运河宝物库", ("G10", false) },
+        { "运河宝物库神殿", ("G10", true) },
+        { "运河宝物库深层", ("绿图", false) },
+        { "梦羽宝境", ("G12", false) },
+        { "梦羽宝殿", ("G12", true) },
+        { "惊奇百宝城", ("G14", false) },
+        { "厄尔庇斯育体宝殿", ("G15", true) },
+        { "加加财富天坑", ("G17", false) },
+        { "巡梦金库", ("G18", true) },
+    };
+    #endregion
+
+    #region boss -> (层, 是否转盘, 是否大象)
+    private static readonly Dictionary<string, (string tier, bool zp, bool elephant)> BossMap = new()
+    {
+        { "运河焰兽", ("G10", false, false) },
+        { "运河冰兽", ("G10", false, false) },
+        { "运河风兽", ("G10", false, false) },
+        { "运河雷兽", ("G10", false, false) },
+        { "神殿曼提克", ("G10", true, false) },
+        { "神殿变种龙", ("G10", true, false) },
+        { "神殿阿班达", ("G10", true, false) },
+        { "视财如命 代恩·奥瑟", ("G12", true, false) },
+        { "歌利亚", ("G12", false, false) },
+        { "亚利几诺", ("G12", false, false) },
+        { "幸运面像", ("G14", false, false) },
+        { "幸运斯芬克斯", ("G14", false, false) },
+        { "纳西索斯", ("G15", true, false) },
+        { "法厄同", ("G15", true, false) },
+        { "希波墨涅斯", ("G15", true, false) },
+        { "莽撞亚波伦", ("G17", false, false) },
+        { "黄金蜕皮蜥", ("G17", false, false) },
+        { "雷电之魂", ("G18", true, false) },
+        { "移动要塞", ("G18", true, false) },
+        { "六足炮台", ("G18", true, false) },
+        { "艾拉瓦塔", ("绿图", true, true) },
+    };
+    #endregion
+
+    #region 仪式 -> 层数分类
+    private static readonly Dictionary<string, string> FloorMap = new()
+    {
+        { "下级召唤", "下/小梦" }, { "小梦怡情", "下/小梦" },
+        { "中级召唤", "中/中梦" }, { "中梦悦性", "中/中梦" },
+        { "上级召唤", "上/大梦" }, { "大梦安神", "上/大梦" },
+        { "召唤式变动", "变动" },
+        { "特殊召唤", "特/奇梦" }, { "奇梦抚心", "特/奇梦" },
+    };
+    #endregion
+
+    public LogParser(IChatGui chatGui, Configuration config, TreasureData data)
+    {
+        _chatGui = chatGui;
+        _config = config;
+        _data = data;
+        _chatGui.ChatMessage += OnChatMessage;
+    }
+
+    private void OnChatMessage(IHandleableChatMessage message)
+    {
+        if (!_config.EnableAutoDetect) return;
+
+        var text = message.Message.TextValue;
+        if (string.IsNullOrEmpty(text)) return;
+
+        bool isEcho = message.LogKind == XivChatType.Echo;
+        bool isParty = message.LogKind == XivChatType.Party;
+        ProcessMessage(text.Trim(), isEcho, isParty);
+    }
+
+    public void ProcessMessage(string text, bool isEcho, bool isParty)
+    {
+        // ---- 默语手动命令 (0038) ----
+        if (isEcho)
+        {
+            if (ManualReset.IsMatch(text))
+            {
+                _data.Reset();
+                ResetDone?.Invoke();
+                return;
+            }
+            var ma = MapAdjust.Match(text);
+            if (ma.Success)
+            {
+                int.TryParse(ma.Groups["n"].Value, out var n);
+                _data.AdjustMaps(ma.Groups["op"].Value[0], n);
+                Echo?.Invoke($"当前地图数: {_data.MapNum}");
+                return;
+            }
+            var ms = MapSet.Match(text);
+            if (ms.Success)
+            {
+                _data.AdjustMaps('=', int.Parse(ms.Groups["n"].Value));
+                Echo?.Invoke($"当前地图数: {_data.MapNum}");
+                return;
+            }
+            var rs = RecruitSet.Match(text);
+            if (rs.Success)
+            {
+                _data.RecruitmentText = rs.Groups["text"].Value;
+                Echo?.Invoke($"当前招募内容: {_data.RecruitmentText}");
+                return;
+            }
+            if (QueryCmd.IsMatch(text))
+            {
+                Query?.Invoke("e");
+                return;
+            }
+        }
+
+        // ---- 小队查询 (000E) ----
+        if (isParty && QueryCmd.IsMatch(text))
+        {
+            Query?.Invoke("p");
+            return;
+        }
+
+        // ---- 1.5记录工资 ----
+        var wage = WageReceived.Match(text);
+        if (wage.Success)
+        {
+            _data.AddWorkMoney(ParseGil(wage.Groups["g"].Value));
+            return;
+        }
+
+        // ---- 1.4记录金币 ----
+        var gil = GilReceived.Match(text);
+        if (gil.Success)
+        {
+            _data.AddGil(ParseGil(gil.Groups["g"].Value));
+            return;
+        }
+
+        // ---- 掉落内核 ----
+        var loot = ItemLoot.Match(text);
+        if (loot.Success)
+        {
+            var item = loot.Groups["item"].Value;
+            int count = 1;
+            if (loot.Groups["count"].Success) int.TryParse(loot.Groups["count"].Value, out count);
+            if (count < 1) count = 1;
+            _data.AddItem(item, count, _data.CurrentTier);
+            return;
+        }
+
+        // ---- 4.0地图数 ----
+        if (MapDone.IsMatch(text))
+        {
+            _data.AddMap();
+            return;
+        }
+
+        // ---- 启动 ----
+        var ds = DutyStart.Match(text);
+        if (ds.Success)
+        {
+            var name = ds.Groups["name"].Value;
+            if (DungeonMap.TryGetValue(name, out var info))
+                _data.StartDuty(name, info.tier, info.temple);
+            return;
+        }
+
+        // ---- 4.3出洞计图 / 失败记录 ----
+        var de = DutyEndRe.Match(text);
+        if (de.Success)
+        {
+            var summary = _data.EndDuty();
+            if (_config.DutyEndEcho) DutyEnd?.Invoke(summary);
+            return;
+        }
+
+        // ---- 5.0魔纹 ----
+        if (Portal.IsMatch(text))
+        {
+            _data.AddPortal();
+            return;
+        }
+
+        // ---- 4.4最终区 + 选门结算 ----
+        if (FinalUnlock.IsMatch(text))
+        {
+            _data.AddDoorPosition("X");
+            _data.AddBottom();
+            _data.FinalizeDoorPath();
+            return;
+        }
+
+        // ---- 选门位置记录1 ----
+        var dp = DoorPos.Match(text);
+        if (dp.Success)
+        {
+            _data.AddDoorPosition(dp.Groups["pos"].Value);
+            return;
+        }
+
+        // ---- 全神殿计算 ----
+        var fr = FloorRitual.Match(text);
+        if (fr.Success)
+        {
+            var yishi = fr.Groups["yishi"].Value;
+            if (FloorMap.TryGetValue(yishi, out var cat))
+            {
+                _data.AddFloor(cat);
+                _data.CurrentPortalFloors.Add(yishi);
+            }
+            return;
+        }
+
+        // ---- 各层下底boss ----
+        var bd = BossDown.Match(text);
+        if (bd.Success)
+        {
+            var boss = bd.Groups["boss"].Value;
+            if (BossMap.TryGetValue(boss, out var bi))
+                _data.BossDefeated(bi.tier, bi.zp, bi.elephant);
+            return;
+        }
+
+        // ---- 2.0招募进组重置 ----
+        var jr = JoinRecruit.Match(text);
+        if (jr.Success)
+        {
+            var leader = jr.Groups["leader"].Value;
+            _data.RecruitmentText = jr.Groups["text"].Value;
+            _data.RecruitmentLeader = leader;
+            if (_config.AutoResetOnParty && leader != _data.LastLeader)
+            {
+                _data.Reset();
+                _data.RecruitmentText = jr.Groups["text"].Value;
+                _data.RecruitmentLeader = leader;
+                ResetDone?.Invoke();
+            }
+            _data.LastLeader = leader;
+            return;
+        }
+
+        // ---- 2.1自开招募重置 ----
+        if (SelfRecruit.IsMatch(text))
+        {
+            if (_config.AutoResetOnParty)
+            {
+                _data.Reset();
+                ResetDone?.Invoke();
+            }
+            return;
+        }
+
+        // ---- 2.2加入小队重置 ----
+        var jp = JoinParty.Match(text);
+        if (jp.Success)
+        {
+            var leader = jp.Groups["leader"].Value;
+            if (_config.AutoResetOnParty && leader != _data.LastLeader)
+            {
+                _data.Reset();
+                ResetDone?.Invoke();
+            }
+            _data.LastLeader = leader;
+            return;
+        }
+
+        // ---- 7.0/7.1 roll提醒 ----
+        if (RollHint.IsMatch(text))
+        {
+            if (_config.RollReminder && (DateTime.Now - _lastRollRemind).TotalSeconds > 5)
+            {
+                _lastRollRemind = DateTime.Now;
+                RollReminder?.Invoke();
+            }
+            return;
+        }
+
+        // ---- 8.0门发光 ----
+        var dg = DoorGlowRe.Match(text);
+        if (dg.Success)
+        {
+            if (_config.DoorGlowNotice) DoorGlow?.Invoke(dg.Groups["door"].Value);
+            return;
+        }
+    }
+
+    private static double ParseGil(string s)
+    {
+        double.TryParse(s.Replace(",", ""), out var v);
+        return v;
+    }
+
+    public void Dispose()
+    {
+        _chatGui.ChatMessage -= OnChatMessage;
+    }
+}
