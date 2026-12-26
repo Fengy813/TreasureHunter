@@ -147,11 +147,23 @@ public class MainWindow : Window, IDisposable
         _plugin.CollapseToBall();
     }
 
-    public override void Draw()
+    /// <summary>Begin 之前推送全量主题（窗口背景/标题栏/边框在此生效）</summary>
+    public override void PreDraw()
     {
         ApplyTheme();
-        ImGui.SetWindowFontScale(FontEff);
         PushStyle();
+        base.PreDraw();
+    }
+
+    public override void PostDraw()
+    {
+        PopStyle();
+        base.PostDraw();
+    }
+
+    public override void Draw()
+    {
+        ImGui.SetWindowFontScale(FontEff);
 
         DrawBanner();
         ImGui.Spacing();
@@ -197,7 +209,6 @@ public class MainWindow : Window, IDisposable
 
         DrawModals();
 
-        PopStyle();
     }
 
     #region 弹窗（重置确认 / 新手引导）
@@ -317,16 +328,36 @@ public class MainWindow : Window, IDisposable
         float w = ImGui.GetContentRegionAvail().X;
         float h = 52 * U;
 
-        if (BannerStyle == 1)
+        if (BannerStyle == 3)
         {
-            // 平直风格（保留分支，当前主题未启用）
+            // 终末地：亮黄底 + 黑色标签块 + 警示斜纹
+            dl.AddRectFilled(pos, pos + new Vector2(w, h), ImGui.ColorConvertFloat4ToU32(BannerA), 0f);
+            dl.AddRectFilled(pos, pos + new Vector2(34 * U, h), ImGui.ColorConvertFloat4ToU32(Lavender), 0f);
+            dl.AddText(pos + new Vector2(6 * U, 18 * U), 0xFFFFFFFF, "TH");
+            for (int i = 0; i < 6; i++)
+            {
+                float x0 = pos.X + w - (6 - i) * 8 * U;
+                var c = i % 2 == 0 ? ImGui.ColorConvertFloat4ToU32(Lavender) : ImGui.ColorConvertFloat4ToU32(BannerA);
+                dl.AddQuadFilled(
+                    new Vector2(x0, pos.Y + h - 8 * U), new Vector2(x0 + 8 * U, pos.Y + h - 8 * U),
+                    new Vector2(x0 + 4 * U, pos.Y + h), new Vector2(x0 - 4 * U, pos.Y + h), c);
+            }
+            dl.AddRect(pos, pos + new Vector2(w, h), ImGui.ColorConvertFloat4ToU32(CardBorder), 0f);
+        }
+        else if (BannerStyle == 2)
+        {
+            // 碧蓝档案：白底 + 天蓝斜切块 + 黄色下划线
             dl.AddRectFilled(pos, pos + new Vector2(w, h), ImGui.ColorConvertFloat4ToU32(BannerA), WR);
-            dl.AddRectFilled(pos, pos + new Vector2(4 * U, h), ImGui.ColorConvertFloat4ToU32(Sakura));
+            dl.AddQuadFilled(
+                pos + new Vector2(0, 0), pos + new Vector2(46 * U, 0),
+                pos + new Vector2(38 * U, h), pos + new Vector2(0, h),
+                ImGui.ColorConvertFloat4ToU32(new Vector4(Sakura.X, Sakura.Y, Sakura.Z, 0.35f)));
+            dl.AddRectFilled(pos + new Vector2(54 * U, 26 * U), pos + new Vector2(54 * U + 64 * U, 29 * U),
+                ImGui.ColorConvertFloat4ToU32(Butter), 0f);
             dl.AddRect(pos, pos + new Vector2(w, h), ImGui.ColorConvertFloat4ToU32(CardBorder), WR);
         }
         else
         {
-            // FF14：金铜渐变横幅
             dl.AddRectFilledMultiColor(
                 pos, pos + new Vector2(w, h),
                 ImGui.ColorConvertFloat4ToU32(BannerA),
@@ -777,21 +808,26 @@ public class MainWindow : Window, IDisposable
         dl.ChannelsSplit(2);
         dl.ChannelsSetCurrent(1);
 
-        ImGui.Indent(6);
+        // 斜切标记块（碧蓝/终末地视觉语言）
+        dl.AddQuadFilled(
+            start + new Vector2(0, 2 * U), start + new Vector2(6 * U, 2 * U),
+            start + new Vector2(2 * U, 16 * U), start + new Vector2(-4 * U, 16 * U),
+            ImGui.ColorConvertFloat4ToU32(Sakura));
+        ImGui.Indent(10 * U);
         ImGui.TextColored(Sakura, title);
         ImGui.Separator();
         ImGui.Spacing();
         drawContent();
         ImGui.Spacing();
-        ImGui.Unindent(6);
+        ImGui.Unindent(10 * U);
 
         var end = ImGui.GetCursorScreenPos();
 
         dl.ChannelsSetCurrent(0);
         var min = start - new Vector2(6, 4);
         var max = new Vector2(start.X + width + 6, end.Y + 4);
-        dl.AddRectFilled(min, max, ImGui.ColorConvertFloat4ToU32(CardBg), 10f);
-        dl.AddRect(min, max, ImGui.ColorConvertFloat4ToU32(CardBorder), 10f);
+        dl.AddRectFilled(min, max, ImGui.ColorConvertFloat4ToU32(CardBg), CR);
+        dl.AddRect(min, max, ImGui.ColorConvertFloat4ToU32(CardBorder), CR);
         dl.ChannelsMerge();
 
         ImGui.Spacing();

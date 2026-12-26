@@ -1,7 +1,9 @@
 using System;
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.IO;
 using System.Text;
+using System.Threading.Tasks;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Game.Command;
 using Dalamud.Interface.Textures;
@@ -39,6 +41,7 @@ public sealed class Plugin : IDalamudPlugin
     private readonly PriceService _prices;
 
     private static readonly Random _diceRng = new();
+    private readonly ConcurrentQueue<string> _partyFallback = new();
 
     // 贴图（嵌入资源）
     private readonly ISharedImmediateTexture _ballTexture;
@@ -174,7 +177,7 @@ public sealed class Plugin : IDalamudPlugin
                     config.PriceLocked = new Dictionary<string, bool>();
                     config.Version = 2;
                 }
-                if (config.Theme > 2) config.Theme = 0; // 简约风已移除
+                if (config.Theme > 1) config.Theme = 0; // 旧主题迁移到碧蓝档案
                 return config;
             }
         }
@@ -370,10 +373,22 @@ public sealed class Plugin : IDalamudPlugin
     /// <summary>发送小队消息：邮差优先，失败回退默语+剪贴板</summary>
     public void SendParty(string text)
     {
-        if (_bridge.TrySend("/p " + text)) return;
-        _chatGui.Print(text);
-        ImGui.SetClipboardText(text);
-        _chatGui.Print("[挖宝会计] 邮差不可用，已复制剪贴板可粘贴到小队");
+        // 异步发送，避免 HTTP/IPC 阻塞 UI 造成卡顿
+        Task.Run(() =>
+        {
+            if (!_bridge.TrySend("/p " + text)) _partyFallback.Enqueue(text);
+        });
+    }
+
+    /// <summary>主线程排空回退队列（默语+剪贴板）</summary>
+    private void DrainPartyFallback()
+    {
+        while (_partyFallback.TryDequeue(out var t))
+        {
+            _chatGui.Print(t);
+            ImGui.SetClipboardText(t);
+            _chatGui.Print("[挖宝会计] 邮差不可用，已复制剪贴板可粘贴到小队");
+        }
     }
 
     /// <summary>提醒发送：0默语 1小队</summary>
@@ -433,25 +448,13 @@ public sealed class Plugin : IDalamudPlugin
 
             if (channel == "p")
             {
-                // 尝试通过鲶鱼精邮差逐行 /p 发送
-                int sent = 0;
-                foreach (var line in lines)
+                // 异步逐行 /p，失败整份回退剪贴板（不阻塞 UI）
+                _chatGui.Print("[挖宝会计] 报表发送中…");
+                Task.Run(() =>
                 {
-                    if (_bridge.TrySend("/p " + line)) sent++;
-                    else break;
-                }
-
-                if (sent == lines.Count && sent > 0)
-                {
-                    _chatGui.Print($"[挖宝会计] 已通过鲶鱼精邮差发送 {sent} 行到小队~ ({_bridge.Status})");
-                }
-                else
-                {
-                    // 回退：默语+剪贴板
-                    foreach (var line in lines) _chatGui.Print(line);
-                    ImGui.SetClipboardText(text);
-                    _chatGui.Print($"[挖宝会计] 邮差不可用({_bridge.Status})，报表已复制剪贴板，粘贴到小队即可~");
-                }
+                    foreach (var line in lines)
+                        if (!_bridge.TrySend("/p " + line)) { _partyFallback.Enqueue(text); return; }
+                });
             }
             else
             {
@@ -607,6 +610,7 @@ public sealed class Plugin : IDalamudPlugin
     private void DrawUI()
     {
         _data.TrimEvents();
+        DrainPartyFallback();
         if (_config.PersistSession && (DateTime.Now - _lastSessionSave).TotalSeconds > 15) SaveSession();
         _windowSystem.Draw();
     }

@@ -105,11 +105,23 @@ public class SettingsWindow : Window, IDisposable
         return _avatarTex ?? _defaultIcon;
     }
 
-    public override void Draw()
+    /// <summary>Begin 之前推送全量主题</summary>
+    public override void PreDraw()
     {
         ApplyTheme();
-        ImGui.SetWindowFontScale(FontEff);
         PushStyle();
+        base.PreDraw();
+    }
+
+    public override void PostDraw()
+    {
+        PopStyle();
+        base.PostDraw();
+    }
+
+    public override void Draw()
+    {
+        ImGui.SetWindowFontScale(FontEff);
 
         ImGui.TextColored(Sakura, "挖宝会计 · 设置");
         ImGui.Spacing();
@@ -159,7 +171,6 @@ public class SettingsWindow : Window, IDisposable
         ImGui.SameLine();
         ImGui.TextColored(SubText, "修改即时生效，保存后下次启动仍保留");
 
-        PopStyle();
         _fileDialog.Draw();
     }
 
@@ -178,8 +189,8 @@ public class SettingsWindow : Window, IDisposable
     private void DrawAppearanceSettings()
     {
         ImGui.TextColored(Sakura, "主题");
-        string[] themes = { "原生", "工业风", "像素风" };
-        int theme = Math.Clamp(_config.Theme, 0, 2);
+        string[] themes = { "碧蓝档案", "终末地" };
+        int theme = Math.Clamp(_config.Theme, 0, 1);
         ImGui.PushItemWidth(200 * U);
         if (ImGui.Combo("##Theme", ref theme, themes, themes.Length))
             _config.Theme = theme;
