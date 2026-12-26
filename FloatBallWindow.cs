@@ -1,8 +1,10 @@
 using System;
+using System.IO;
 using System.Numerics;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface.Textures;
 using Dalamud.Interface.Windowing;
+using Dalamud.Plugin.Services;
 
 namespace TreasureHunter;
 
@@ -16,12 +18,16 @@ public class FloatBallWindow : Window, IDisposable
     private readonly Configuration _config;
     private readonly Action _onClickExpand;
     private readonly ISharedImmediateTexture _ballTexture;
+    private readonly ITextureProvider _tex;
+
+    private string _avatarCached = "\0";
+    private ISharedImmediateTexture? _avatarTex;
 
     private float _bobTimer;
     private bool _hovered;
     private bool _moved;
 
-    public FloatBallWindow(TreasureData data, Configuration config, Action onClickExpand, ISharedImmediateTexture ballTexture)
+    public FloatBallWindow(TreasureData data, Configuration config, Action onClickExpand, ISharedImmediateTexture ballTexture, ITextureProvider tex)
         : base("挖宝悬浮球 ##TreasureHunterBall",
                ImGuiWindowFlags.NoDecoration |
                ImGuiWindowFlags.NoScrollbar |
@@ -34,6 +40,7 @@ public class FloatBallWindow : Window, IDisposable
         _config = config;
         _onClickExpand = onClickExpand;
         _ballTexture = ballTexture;
+        _tex = tex;
 
         Position = new Vector2(400, 300);
         PositionCondition = ImGuiCond.FirstUseEver;
@@ -60,7 +67,9 @@ public class FloatBallWindow : Window, IDisposable
 
     public override void Draw()
     {
-        ImGui.SetWindowFontScale(_config.FontScale);
+        var pal = ThemePalette.Get(_config.Theme);
+        float res = Math.Clamp(ImGui.GetIO().DisplaySize.Y / 1080f, 0.8f, 2.5f);
+        ImGui.SetWindowFontScale(_config.FontScale * (_config.AutoFontScale ? res : 1f) * pal.FontMul);
         float S = Math.Clamp(_config.FloatBallSize, 48, 160);
         float k = S / 84f; // 相对基准尺寸的缩放
 
@@ -76,7 +85,6 @@ public class FloatBallWindow : Window, IDisposable
         dl.AddCircleFilled(center + new Vector2(1.5f * k, 2.5f * k), radius, 0x66000000);
 
         // 外圈光环（悬停时变樱花粉加粗）
-        var pal = ThemePalette.Get(_config.Theme);
         uint ringCol = ImGui.ColorConvertFloat4ToU32(_hovered
             ? pal.Warn
             : new Vector4(pal.Accent.X, pal.Accent.Y, pal.Accent.Z, 0.8f));
@@ -84,7 +92,7 @@ public class FloatBallWindow : Window, IDisposable
 
         // 贴图本体（圆形裁剪好的 PNG）
         float imgSize = 68f * k;
-        var wrap = _ballTexture.GetWrapOrDefault();
+        var wrap = ResolveBall().GetWrapOrDefault();
         if (wrap != null && wrap.Width > 0)
         {
             ImGui.SetCursorScreenPos(center - new Vector2(imgSize / 2, imgSize / 2));
@@ -137,6 +145,23 @@ public class FloatBallWindow : Window, IDisposable
 
         if (_hovered)
             ImGui.SetTooltip("单击展开 / 按住拖动 / 滚轮调大小");
+    }
+
+    private ISharedImmediateTexture ResolveBall()
+    {
+        var path = _config.AvatarPath;
+        if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
+        {
+            _avatarCached = "";
+            _avatarTex = null;
+            return _ballTexture;
+        }
+        if (_avatarCached != path)
+        {
+            _avatarCached = path;
+            _avatarTex = _tex.GetFromFile(path);
+        }
+        return _avatarTex ?? _ballTexture;
     }
 
     public void Dispose() { }

@@ -1,10 +1,13 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Numerics;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface.Textures;
 using Dalamud.Interface.Windowing;
+using Dalamud.Plugin;
+using Dalamud.Plugin.Services;
 
 namespace TreasureHunter;
 
@@ -18,6 +21,12 @@ public class MainWindow : Window, IDisposable
     private readonly TreasureData _data;
     private readonly Plugin _plugin;
     private readonly ISharedImmediateTexture _iconTexture;
+    private readonly ITextureProvider _tex;
+    private readonly IUiBuilder _ui;
+
+    // 自定义头像缓存
+    private string _avatarCached = "\0";
+    private ISharedImmediateTexture? _avatarTex;
 
     // 支出录入临时输入
     private double _inputTeleport;
@@ -31,6 +40,50 @@ public class MainWindow : Window, IDisposable
     private Vector4 Tab, TabHover, TabActive, Header, HeaderHover, HeaderActive;
     private Vector4 BannerA, BannerB;
     private int _appliedTheme = -1;
+    private float WR, FR, CR, TR, FontMul;
+    private Vector2 SpacingV;
+    private int BannerStyle;
+    private bool MonoNumbers;
+
+    /// <summary>整体缩放系数（自动分辨率或手动）</summary>
+    private float U => _config.AutoUiScale
+        ? Math.Clamp(ImGui.GetIO().DisplaySize.Y / 1080f, 0.8f, 2.5f)
+        : Math.Clamp(_config.UiScale, 0.75f, 2.0f);
+
+    private float FontEff => _config.FontScale
+        * (_config.AutoFontScale ? Math.Clamp(ImGui.GetIO().DisplaySize.Y / 1080f, 0.8f, 2.5f) : 1f)
+        * FontMul;
+
+    private ISharedImmediateTexture ResolveAvatar()
+    {
+        var path = _config.AvatarPath;
+        if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
+        {
+            _avatarCached = "";
+            _avatarTex = null;
+            return _iconTexture;
+        }
+        if (_avatarCached != path)
+        {
+            _avatarCached = path;
+            _avatarTex = _tex.GetFromFile(path);
+        }
+        return _avatarTex ?? _iconTexture;
+    }
+
+    /// <summary>数字文本（明日方舟主题用等宽字体）</summary>
+    private void NumText(Vector4 col, string text)
+    {
+        if (MonoNumbers)
+        {
+            using (_ui.MonoFontHandle.Push())
+                ImGui.TextColored(col, text);
+        }
+        else
+        {
+            ImGui.TextColored(col, text);
+        }
+    }
 
     private void ApplyTheme()
     {
@@ -45,9 +98,11 @@ public class MainWindow : Window, IDisposable
         Tab = t.Tab; TabHover = t.TabHover; TabActive = t.TabActive;
         Header = t.Header; HeaderHover = t.HeaderHover; HeaderActive = t.HeaderActive;
         BannerA = t.BannerA; BannerB = t.BannerB;
+        WR = t.WindowRounding; FR = t.FrameRounding; CR = t.ChildRounding; TR = t.TabRounding;
+        SpacingV = t.Spacing; BannerStyle = t.BannerStyle; FontMul = t.FontMul; MonoNumbers = t.MonoNumbers;
     }
 
-    public MainWindow(Plugin plugin, Configuration config, TreasureData data, ISharedImmediateTexture iconTexture)
+    public MainWindow(Plugin plugin, Configuration config, TreasureData data, ISharedImmediateTexture iconTexture, ITextureProvider tex, IUiBuilder ui)
         : base("挖宝会计 ##TreasureHunter",
                ImGuiWindowFlags.NoCollapse)
     {
@@ -55,6 +110,8 @@ public class MainWindow : Window, IDisposable
         _config = config;
         _data = data;
         _iconTexture = iconTexture;
+        _tex = tex;
+        _ui = ui;
 
         SizeConstraints = new WindowSizeConstraints
         {
@@ -75,10 +132,14 @@ public class MainWindow : Window, IDisposable
     public override void Draw()
     {
         ApplyTheme();
-        ImGui.SetWindowFontScale(_config.FontScale);
+        ImGui.SetWindowFontScale(FontEff);
         PushStyle();
 
         DrawBanner();
+        ImGui.Spacing();
+
+        // 主操作置顶，免滚动可达
+        DrawActionRow();
         ImGui.Spacing();
 
         if (ImGui.BeginTabBar("MainTabs"))
@@ -110,9 +171,6 @@ public class MainWindow : Window, IDisposable
             ImGui.EndTabBar();
         }
 
-        ImGui.Spacing();
-        DrawActionRow();
-
         PopStyle();
     }
 
@@ -136,11 +194,11 @@ public class MainWindow : Window, IDisposable
         ImGui.PushStyleColor(ImGuiCol.HeaderActive, HeaderActive);
         ImGui.PushStyleColor(ImGuiCol.PlotHistogram, Sakura);
         ImGui.PushStyleColor(ImGuiCol.CheckMark, Sakura);
-        ImGui.PushStyleVar(ImGuiStyleVar.WindowRounding, 12f);
-        ImGui.PushStyleVar(ImGuiStyleVar.FrameRounding, 8f);
-        ImGui.PushStyleVar(ImGuiStyleVar.ChildRounding, 10f);
-        ImGui.PushStyleVar(ImGuiStyleVar.TabRounding, 8f);
-        ImGui.PushStyleVar(ImGuiStyleVar.ItemSpacing, new Vector2(8, 6));
+        ImGui.PushStyleVar(ImGuiStyleVar.WindowRounding, WR);
+        ImGui.PushStyleVar(ImGuiStyleVar.FrameRounding, FR);
+        ImGui.PushStyleVar(ImGuiStyleVar.ChildRounding, CR);
+        ImGui.PushStyleVar(ImGuiStyleVar.TabRounding, TR);
+        ImGui.PushStyleVar(ImGuiStyleVar.ItemSpacing, SpacingV);
     }
 
     private void PopStyle()
@@ -156,35 +214,45 @@ public class MainWindow : Window, IDisposable
         var dl = ImGui.GetWindowDrawList();
         var pos = ImGui.GetCursorScreenPos();
         float w = ImGui.GetContentRegionAvail().X;
-        float h = 52;
+        float h = 52 * U;
 
-        // 樱花→薰衣草渐变横幅
-        dl.AddRectFilledMultiColor(
-            pos, pos + new Vector2(w, h),
-            ImGui.ColorConvertFloat4ToU32(BannerA),
-            ImGui.ColorConvertFloat4ToU32(BannerB),
-            ImGui.ColorConvertFloat4ToU32(BannerB),
-            ImGui.ColorConvertFloat4ToU32(BannerA));
-        dl.AddRect(pos, pos + new Vector2(w, h), ImGui.ColorConvertFloat4ToU32(CardBorder), 12f);
+        if (BannerStyle == 1)
+        {
+            // 明日方舟：平直深色底 + 左侧强调条
+            dl.AddRectFilled(pos, pos + new Vector2(w, h), ImGui.ColorConvertFloat4ToU32(BannerA), WR);
+            dl.AddRectFilled(pos, pos + new Vector2(4 * U, h), ImGui.ColorConvertFloat4ToU32(Sakura));
+            dl.AddRect(pos, pos + new Vector2(w, h), ImGui.ColorConvertFloat4ToU32(CardBorder), WR);
+        }
+        else
+        {
+            // FF14：金铜渐变横幅
+            dl.AddRectFilledMultiColor(
+                pos, pos + new Vector2(w, h),
+                ImGui.ColorConvertFloat4ToU32(BannerA),
+                ImGui.ColorConvertFloat4ToU32(BannerB),
+                ImGui.ColorConvertFloat4ToU32(BannerB),
+                ImGui.ColorConvertFloat4ToU32(BannerA));
+            dl.AddRect(pos, pos + new Vector2(w, h), ImGui.ColorConvertFloat4ToU32(CardBorder), WR);
+        }
 
-        // 吉祥物头像
-        var wrap = _iconTexture.GetWrapOrDefault();
+        // 头像（支持自定义）
+        var wrap = ResolveAvatar().GetWrapOrDefault();
         if (wrap != null && wrap.Width > 0)
-            dl.AddImageRounded(wrap.Handle, pos + new Vector2(6, 6), pos + new Vector2(46, 46),
-                Vector2.Zero, Vector2.One, 0xFFFFFFFF, 10f);
+            dl.AddImageRounded(wrap.Handle, pos + new Vector2(6 * U, 6 * U), pos + new Vector2(46 * U, 46 * U),
+                Vector2.Zero, Vector2.One, 0xFFFFFFFF, CR);
 
-        dl.AddText(pos + new Vector2(54, 10), ImGui.ColorConvertFloat4ToU32(Plum), "挖宝会计");
-        dl.AddText(pos + new Vector2(54, 30), ImGui.ColorConvertFloat4ToU32(new Vector4(0.35f, 0.25f, 0.42f, 1f)),
+        dl.AddText(pos + new Vector2(54 * U, 10 * U), ImGui.ColorConvertFloat4ToU32(Plum), "挖宝会计");
+        dl.AddText(pos + new Vector2(54 * U, 30 * U), ImGui.ColorConvertFloat4ToU32(SubText),
             "挖宝数据自动统计");
 
         ImGui.Dummy(new Vector2(w, h));
 
         // 折叠按钮（横幅右上）
-        ImGui.SetCursorScreenPos(pos + new Vector2(w - 28, 6));
-        if (ImGui.Button("-", new Vector2(22, 22)))
+        ImGui.SetCursorScreenPos(pos + new Vector2(w - 28 * U, 6 * U));
+        if (ImGui.Button("-", new Vector2(22 * U, 22 * U)))
             _plugin.CollapseToBall();
         if (ImGui.IsItemHovered()) ImGui.SetTooltip("折叠为悬浮球");
-        ImGui.SetCursorScreenPos(pos + new Vector2(0, h + 4));
+        ImGui.SetCursorScreenPos(pos + new Vector2(0, h + 4 * U));
     }
     #endregion
 
@@ -206,20 +274,20 @@ public class MainWindow : Window, IDisposable
         // 魔纹率进度条
         float rate = _data.MapNum > 0 ? (float)_data.PortalNum / _data.MapNum : 0;
         ImGui.PushStyleColor(ImGuiCol.FrameBg, FrameBg);
-        ImGui.ProgressBar(rate, new Vector2(-1, 18), $"魔纹率 {rate * 100:F1}%");
+        ImGui.ProgressBar(rate, new Vector2(-1, 18 * U), $"魔纹率 {rate * 100:F1}%");
         ImGui.PopStyleColor();
         ImGui.Spacing();
 
         DrawCard("金币与盈亏", () =>
         {
             ImGui.Columns(2, "money", false);
-            ImGui.SetColumnWidth(0, 190);
+            ImGui.SetColumnWidth(0, 190 * U);
 
             ImGui.TextColored(SubText, "系统金");
-            ImGui.TextColored(Butter, $"{_data.Gil:N0} G");
+            NumText(Butter, $"{_data.Gil:N0} G");
             ImGui.Spacing();
             ImGui.TextColored(SubText, "工资(交易记录)");
-            ImGui.TextColored(Sky, $"{_data.WorkMoney:N0} G");
+            NumText(Sky, $"{_data.WorkMoney:N0} G");
 
             ImGui.NextColumn();
 
@@ -228,7 +296,7 @@ public class MainWindow : Window, IDisposable
             double profit = rev - cost;
 
             ImGui.TextColored(SubText, "收入 / 成本");
-            ImGui.TextColored(TextColor, $"{rev:N0} / {cost:N0} G");
+            NumText(TextColor, $"{rev:N0} / {cost:N0} G");
             if (ImGui.IsItemHovered())
             {
                 ImGui.BeginTooltip();
@@ -243,42 +311,11 @@ public class MainWindow : Window, IDisposable
             ImGui.Spacing();
             ImGui.TextColored(SubText, "盈亏");
             if (profit >= 0)
-                ImGui.TextColored(GoodGreen, $"+{profit:N0} G");
+                NumText(GoodGreen, $"+{profit:N0} G");
             else
-                ImGui.TextColored(BadRed, $"{profit:N0} G");
+                NumText(BadRed, $"{profit:N0} G");
 
             ImGui.Columns(1);
-        });
-
-        // 支出录入（传送费/购买地图）
-        DrawCard("支出记录", () =>
-        {
-            ImGui.TextColored(SubText, "传送费(G):");
-            ImGui.SameLine();
-            ImGui.PushItemWidth(120);
-            ImGui.InputDouble("##TpIn", ref _inputTeleport, 100, 500, "%.0f");
-            ImGui.PopItemWidth();
-            ImGui.SameLine();
-            if (ImGui.SmallButton("记录##tp") && _inputTeleport > 0)
-            {
-                _data.AddTeleportCost(_inputTeleport);
-                _inputTeleport = 0;
-            }
-
-            ImGui.TextColored(SubText, "买图(G):");
-            ImGui.SameLine();
-            ImGui.PushItemWidth(120);
-            ImGui.InputDouble("##MapIn", ref _inputMapBuy, 1000, 5000, "%.0f");
-            ImGui.PopItemWidth();
-            ImGui.SameLine();
-            if (ImGui.SmallButton("记录##map") && _inputMapBuy > 0)
-            {
-                _data.AddMapPurchaseCost(_inputMapBuy);
-                _inputMapBuy = 0;
-            }
-
-            ImGui.Spacing();
-            ImGui.TextColored(SubText, $"累计: 传送费 {_data.TeleportCost:N0} G　买图 {_data.MapPurchaseCost:N0} G");
         });
 
         // 当前副本
@@ -313,6 +350,39 @@ public class MainWindow : Window, IDisposable
             });
         }
 
+        // 支出录入（传送费/购买地图）——折叠收纳，保持总览简洁
+        if (ImGui.CollapsingHeader("支出记录（传送/买图）"))
+        {
+            ImGui.Indent(8 * U);
+            ImGui.TextColored(SubText, "传送费(G):");
+            ImGui.SameLine();
+            ImGui.PushItemWidth(120 * U);
+            ImGui.InputDouble("##TpIn", ref _inputTeleport, 100, 500, "%.0f");
+            ImGui.PopItemWidth();
+            ImGui.SameLine();
+            if (ImGui.SmallButton("记录##tp") && _inputTeleport > 0)
+            {
+                _data.AddTeleportCost(_inputTeleport);
+                _inputTeleport = 0;
+            }
+
+            ImGui.TextColored(SubText, "买图(G):");
+            ImGui.SameLine();
+            ImGui.PushItemWidth(120 * U);
+            ImGui.InputDouble("##MapIn", ref _inputMapBuy, 1000, 5000, "%.0f");
+            ImGui.PopItemWidth();
+            ImGui.SameLine();
+            if (ImGui.SmallButton("记录##map") && _inputMapBuy > 0)
+            {
+                _data.AddMapPurchaseCost(_inputMapBuy);
+                _inputMapBuy = 0;
+            }
+
+            ImGui.Spacing();
+            ImGui.TextColored(SubText, $"累计: 传送费 {_data.TeleportCost:N0} G　买图 {_data.MapPurchaseCost:N0} G");
+            ImGui.Unindent(8 * U);
+        }
+
         ImGui.TextColored(SubText, $"耗时 {_data.GetDurationDescription()}　已分段 {_config.SavedSnapshots.Count} 次");
     }
     #endregion
@@ -326,7 +396,7 @@ public class MainWindow : Window, IDisposable
         ImGui.Spacing();
 
         // 可下滑列表区域
-        float h = Math.Max(120, ImGui.GetContentRegionAvail().Y - 46);
+        float h = Math.Max(120 * U, ImGui.GetContentRegionAvail().Y - 46 * U);
         ImGui.BeginChild("LootScroll", new Vector2(0, h), false, ImGuiWindowFlags.None);
 
         var shown = _data.Items.Where(kv => !only || _config.ItemPrices.ContainsKey(kv.Key)).ToList();
@@ -373,7 +443,7 @@ public class MainWindow : Window, IDisposable
                     {
                         ImGui.Bullet();
                         ImGui.TextColored(TextColor, kv.Key);
-                        ImGui.SameLine(220);
+                        ImGui.SameLine(220 * U);
                         ImGui.TextColored(Sakura, $"x{kv.Value}");
                     }
                     ImGui.Unindent(8);
@@ -413,7 +483,7 @@ public class MainWindow : Window, IDisposable
                 if (kv.Value.DoorRuns.Count == 0) continue;
                 any = true;
                 ImGui.TextColored(Sky, $"{kv.Key}:");
-                ImGui.SameLine(60);
+                ImGui.SameLine(60 * U);
                 ImGui.TextWrapped(string.Join(" / ", kv.Value.DoorRuns));
             }
             if (!any) ImGui.TextColored(SubText, "暂无选门记录");
@@ -449,15 +519,15 @@ public class MainWindow : Window, IDisposable
         // 成果导出
         ImGui.PushStyleColor(ImGuiCol.Button, Sky);
         ImGui.PushStyleColor(ImGuiCol.ButtonHovered, Sky);
-        if (ImGui.Button("导出CSV", new Vector2(90, 26))) _plugin.ExportCsv();
+        if (ImGui.Button("导出CSV", new Vector2(90 * U, 26 * U))) _plugin.ExportCsv();
         ImGui.PopStyleColor(2);
         ImGui.SameLine();
         ImGui.PushStyleColor(ImGuiCol.Button, Mint);
         ImGui.PushStyleColor(ImGuiCol.ButtonHovered, Mint);
-        if (ImGui.Button("导出报表TXT", new Vector2(110, 26))) _plugin.ExportTxt();
+        if (ImGui.Button("导出报表TXT", new Vector2(110 * U, 26 * U))) _plugin.ExportTxt();
         ImGui.PopStyleColor(2);
         ImGui.SameLine();
-        if (ImGui.Button("打开目录", new Vector2(90, 26))) _plugin.OpenExportFolder();
+        if (ImGui.Button("打开目录", new Vector2(90 * U, 26 * U))) _plugin.OpenExportFolder();
         ImGui.Spacing();
 
         if (_config.SavedSnapshots.Count == 0)
@@ -485,8 +555,8 @@ public class MainWindow : Window, IDisposable
     #region 底部按钮
     private void DrawActionRow()
     {
-        float btnW = (ImGui.GetContentRegionAvail().X - 24) / 4f;
-        float btnH = 30;
+        float btnW = (ImGui.GetContentRegionAvail().X - 24 * U) / 4f;
+        float btnH = 30 * U;
 
         ImGui.PushStyleColor(ImGuiCol.Button, Sky);
         ImGui.PushStyleColor(ImGuiCol.ButtonHovered, Sky);
@@ -520,12 +590,23 @@ public class MainWindow : Window, IDisposable
     {
         var dl = ImGui.GetWindowDrawList();
         var pos = ImGui.GetCursorScreenPos();
-        string text = $"{label} {value}";
-        var ts = ImGui.CalcTextSize(text);
-        var size = ts + new Vector2(16, 6);
-        dl.AddRectFilled(pos, pos + size, ImGui.ColorConvertFloat4ToU32(new Vector4(color.X, color.Y, color.Z, 0.22f)), 10f);
-        dl.AddRect(pos, pos + size, ImGui.ColorConvertFloat4ToU32(new Vector4(color.X, color.Y, color.Z, 0.6f)), 10f);
-        dl.AddText(pos + new Vector2(8, 3), ImGui.ColorConvertFloat4ToU32(color), text);
+        var labelTs = ImGui.CalcTextSize(label);
+        var valueTs = ImGui.CalcTextSize(value);
+        float spaceW = ImGui.CalcTextSize(" ").X;
+        var size = new Vector2(labelTs.X + spaceW + valueTs.X + 16 * U, Math.Max(labelTs.Y, valueTs.Y) + 6 * U);
+        dl.AddRectFilled(pos, pos + size, ImGui.ColorConvertFloat4ToU32(new Vector4(color.X, color.Y, color.Z, 0.22f)), CR);
+        dl.AddRect(pos, pos + size, ImGui.ColorConvertFloat4ToU32(new Vector4(color.X, color.Y, color.Z, 0.6f)), CR);
+        dl.AddText(pos + new Vector2(8 * U, 3 * U), ImGui.ColorConvertFloat4ToU32(color), label);
+        var vpos = pos + new Vector2(8 * U + labelTs.X + spaceW, 3 * U);
+        if (MonoNumbers)
+        {
+            using (_ui.MonoFontHandle.Push())
+                dl.AddText(vpos, ImGui.ColorConvertFloat4ToU32(color), value);
+        }
+        else
+        {
+            dl.AddText(vpos, ImGui.ColorConvertFloat4ToU32(color), value);
+        }
         ImGui.Dummy(size);
     }
 

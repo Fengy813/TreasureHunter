@@ -30,11 +30,23 @@ public class Configuration
     /// <summary>掉落页只显示特殊掉落物（物品模块配置的）</summary>
     public bool LootOnlySpecial { get; set; } = false;
 
-    /// <summary>主题：0玻璃水晶 1黑 2白 3青 4蓝 5粉</summary>
+    /// <summary>主题：0明日方舟 1FF14原生</summary>
     public int Theme { get; set; } = 0;
 
     /// <summary>字号缩放（0.8–1.6）</summary>
     public float FontScale { get; set; } = 1.0f;
+
+    /// <summary>自定义头像路径（空=内置贴图）</summary>
+    public string AvatarPath { get; set; } = "";
+
+    /// <summary>分辨率自动适配总开关</summary>
+    public bool AutoUiScale { get; set; } = true;
+
+    /// <summary>手动整体缩放（0.75–2.0，自动关闭时生效）</summary>
+    public float UiScale { get; set; } = 1.0f;
+
+    /// <summary>字体随分辨率自动调整</summary>
+    public bool AutoFontScale { get; set; } = true;
     #endregion
 
     #region 模块开关

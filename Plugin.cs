@@ -87,13 +87,13 @@ public sealed class Plugin : IDalamudPlugin
         _windowSystem = new WindowSystem("TreasureHunter");
 
         // 创建窗口
-        _mainWindow = new MainWindow(this, _config, _data, _iconTexture);
-        _settingsWindow = new SettingsWindow(this, _config);
+        _mainWindow = new MainWindow(this, _config, _data, _iconTexture, textureProvider, pluginInterface.UiBuilder);
+        _settingsWindow = new SettingsWindow(this, _config, textureProvider, _iconTexture);
         _floatBall = new FloatBallWindow(_data, _config, () =>
         {
             // 点击悬浮球 → 展开主面板，隐藏悬浮球
             ExpandFromBall();
-        }, _ballTexture);
+        }, _ballTexture, textureProvider);
 
         _windowSystem.AddWindow(_mainWindow);
         _windowSystem.AddWindow(_settingsWindow);

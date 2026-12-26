@@ -1,47 +1,54 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Numerics;
 using Dalamud.Bindings.ImGui;
+using Dalamud.Interface.ImGuiFileDialog;
+using Dalamud.Interface.Textures;
 using Dalamud.Interface.Windowing;
+using Dalamud.Plugin.Services;
 
 namespace TreasureHunter;
 
 /// <summary>
-/// 设置窗口 - 粉彩风格；物品/模块/发送
+/// 设置窗口 - 外观(主题/头像/缩放/字号) / 物品 / 工资 / 模块 / 发送
 /// </summary>
 public class SettingsWindow : Window, IDisposable
 {
     private readonly Configuration _config;
     private readonly Plugin _plugin;
+    private readonly ITextureProvider _tex;
+    private readonly ISharedImmediateTexture _defaultIcon;
+    private readonly FileDialogManager _fileDialog = new();
 
-    private string _newItemName = "";
-    private double _newItemPrice;
-    private double _newItemBonus;
+    private string _avatarInput = "";
+    private string _avatarCached = "\0";
+    private ISharedImmediateTexture? _avatarTex;
 
     // 主题色（每帧按配置刷新）
     private Vector4 BgColor, CardBg, Sakura, Lavender, Mint, Sky, TextColor, SubText, GoodGreen, BadRed;
     private Vector4 Btn, BtnHover, BtnActive, FrameBg, FrameHover, Tab, TabHover, TabActive;
+    private float WR, FR, CR, TR, FontMul;
+    private Vector2 SpacingV;
     private int _appliedTheme = -1;
 
-    private void ApplyTheme()
-    {
-        if (_appliedTheme == _config.Theme) return;
-        _appliedTheme = _config.Theme;
-        var t = ThemePalette.Get(_config.Theme);
-        BgColor = t.WindowBg; CardBg = t.CardBg;
-        Sakura = t.Accent; Lavender = t.Accent2; Mint = t.Good; Sky = t.Info;
-        TextColor = t.Text; SubText = t.Sub; GoodGreen = t.Good; BadRed = t.Bad;
-        Btn = t.Button; BtnHover = t.ButtonHover; BtnActive = t.ButtonActive;
-        FrameBg = t.FrameBg; FrameHover = t.FrameHover;
-        Tab = t.Tab; TabHover = t.TabHover; TabActive = t.TabActive;
-    }
+    private float U => _config.AutoUiScale
+        ? Math.Clamp(ImGui.GetIO().DisplaySize.Y / 1080f, 0.8f, 2.5f)
+        : Math.Clamp(_config.UiScale, 0.75f, 2.0f);
 
-    public SettingsWindow(Plugin plugin, Configuration config)
+    private float FontEff => _config.FontScale
+        * (_config.AutoFontScale ? Math.Clamp(ImGui.GetIO().DisplaySize.Y / 1080f, 0.8f, 2.5f) : 1f)
+        * FontMul;
+
+    public SettingsWindow(Plugin plugin, Configuration config, ITextureProvider tex, ISharedImmediateTexture defaultIcon)
         : base("挖宝会计 - 设置 ##TreasureHunterSettings",
                ImGuiWindowFlags.None)
     {
         _plugin = plugin;
         _config = config;
+        _tex = tex;
+        _defaultIcon = defaultIcon;
+        _avatarInput = config.AvatarPath;
 
         SizeConstraints = new WindowSizeConstraints
         {
@@ -58,10 +65,42 @@ public class SettingsWindow : Window, IDisposable
         _config.SettingsWindowVisible = false;
     }
 
+    private void ApplyTheme()
+    {
+        if (_appliedTheme == _config.Theme) return;
+        _appliedTheme = _config.Theme;
+        var t = ThemePalette.Get(_config.Theme);
+        BgColor = t.WindowBg; CardBg = t.CardBg;
+        Sakura = t.Accent; Lavender = t.Accent2; Mint = t.Good; Sky = t.Info;
+        TextColor = t.Text; SubText = t.Sub; GoodGreen = t.Good; BadRed = t.Bad;
+        Btn = t.Button; BtnHover = t.ButtonHover; BtnActive = t.ButtonActive;
+        FrameBg = t.FrameBg; FrameHover = t.FrameHover;
+        Tab = t.Tab; TabHover = t.TabHover; TabActive = t.TabActive;
+        WR = t.WindowRounding; FR = t.FrameRounding; CR = t.ChildRounding; TR = t.TabRounding;
+        SpacingV = t.Spacing; FontMul = t.FontMul;
+    }
+
+    private ISharedImmediateTexture ResolveAvatar()
+    {
+        var path = _config.AvatarPath;
+        if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
+        {
+            _avatarCached = "";
+            _avatarTex = null;
+            return _defaultIcon;
+        }
+        if (_avatarCached != path)
+        {
+            _avatarCached = path;
+            _avatarTex = _tex.GetFromFile(path);
+        }
+        return _avatarTex ?? _defaultIcon;
+    }
+
     public override void Draw()
     {
         ApplyTheme();
-        ImGui.SetWindowFontScale(_config.FontScale);
+        ImGui.SetWindowFontScale(FontEff);
         PushStyle();
 
         ImGui.TextColored(Sakura, "挖宝会计 · 设置");
@@ -75,16 +114,16 @@ public class SettingsWindow : Window, IDisposable
                 DrawAppearanceSettings();
                 ImGui.EndTabItem();
             }
-            if (ImGui.BeginTabItem("工资"))
-            {
-                ImGui.Spacing();
-                DrawWageSettings();
-                ImGui.EndTabItem();
-            }
             if (ImGui.BeginTabItem("物品"))
             {
                 ImGui.Spacing();
                 DrawItemPriceSettings();
+                ImGui.EndTabItem();
+            }
+            if (ImGui.BeginTabItem("工资"))
+            {
+                ImGui.Spacing();
+                DrawWageSettings();
                 ImGui.EndTabItem();
             }
             if (ImGui.BeginTabItem("模块"))
@@ -106,13 +145,14 @@ public class SettingsWindow : Window, IDisposable
         ImGui.Separator();
         ImGui.Spacing();
 
-        if (ImGui.Button("保存设置", new Vector2(110, 28)))
+        if (ImGui.Button("保存设置", new Vector2(110 * U, 28 * U)))
             _plugin.SaveConfig();
 
         ImGui.SameLine();
         ImGui.TextColored(SubText, "修改即时生效，保存后下次启动仍保留");
 
         PopStyle();
+        _fileDialog.Draw();
     }
 
     #region 样式
@@ -129,39 +169,97 @@ public class SettingsWindow : Window, IDisposable
         ImGui.PushStyleColor(ImGuiCol.TabHovered, TabHover);
         ImGui.PushStyleColor(ImGuiCol.TabActive, TabActive);
         ImGui.PushStyleColor(ImGuiCol.CheckMark, Sakura);
-        ImGui.PushStyleVar(ImGuiStyleVar.WindowRounding, 12f);
-        ImGui.PushStyleVar(ImGuiStyleVar.FrameRounding, 8f);
-        ImGui.PushStyleVar(ImGuiStyleVar.ChildRounding, 10f);
-        ImGui.PushStyleVar(ImGuiStyleVar.TabRounding, 8f);
+        ImGui.PushStyleVar(ImGuiStyleVar.WindowRounding, WR);
+        ImGui.PushStyleVar(ImGuiStyleVar.FrameRounding, FR);
+        ImGui.PushStyleVar(ImGuiStyleVar.ChildRounding, CR);
+        ImGui.PushStyleVar(ImGuiStyleVar.TabRounding, TR);
+        ImGui.PushStyleVar(ImGuiStyleVar.ItemSpacing, SpacingV);
     }
 
     private void PopStyle()
     {
-        ImGui.PopStyleVar(4);
+        ImGui.PopStyleVar(5);
         ImGui.PopStyleColor(11);
     }
     #endregion
 
     private void DrawAppearanceSettings()
     {
-        ImGui.TextColored(Sakura, "主题与字号");
-        ImGui.Spacing();
-
-        string[] themes = { "玻璃水晶", "经典·黑", "经典·白", "经典·青", "经典·蓝", "经典·粉" };
-        int theme = Math.Clamp(_config.Theme, 0, 5);
-        ImGui.TextColored(TextColor, "主题:");
-        ImGui.SameLine();
-        ImGui.PushItemWidth(200);
+        ImGui.TextColored(Sakura, "主题");
+        string[] themes = { "明日方舟", "FF14 原生" };
+        int theme = Math.Clamp(_config.Theme, 0, 1);
+        ImGui.PushItemWidth(200 * U);
         if (ImGui.Combo("##Theme", ref theme, themes, themes.Length))
             _config.Theme = theme;
         ImGui.PopItemWidth();
+        ImGui.TextColored(SubText, "明日方舟：炭黑工业风+警示黄+等宽数字；FF14：深褐金铜+羊皮纸字色");
+        ImGui.Spacing();
+        ImGui.Separator();
+        ImGui.Spacing();
 
-        float scale = _config.FontScale;
-        ImGui.TextColored(TextColor, "字号缩放:");
+        ImGui.TextColored(Sakura, "自定义头像");
+        ImGui.PushItemWidth(260 * U);
+        ImGui.InputText("##AvatarPath", ref _avatarInput, 260);
+        ImGui.PopItemWidth();
         ImGui.SameLine();
-        ImGui.PushItemWidth(200);
-        if (ImGui.SliderFloat("##FontScale", ref scale, 0.8f, 1.6f, "%.2f"))
-            _config.FontScale = scale;
+        if (ImGui.Button("选择文件", new Vector2(80 * U, 24 * U)))
+        {
+            _fileDialog.OpenFileDialog("选择头像图片", "图片{.png,.jpg,.jpeg,.webp}", (ok, path) =>
+            {
+                if (ok && !string.IsNullOrEmpty(path))
+                {
+                    _avatarInput = path;
+                    _config.AvatarPath = path;
+                }
+            });
+        }
+        ImGui.SameLine();
+        if (ImGui.Button("应用", new Vector2(60 * U, 24 * U)))
+        {
+            if (File.Exists(_avatarInput)) _config.AvatarPath = _avatarInput;
+        }
+        ImGui.SameLine();
+        if (ImGui.Button("恢复默认", new Vector2(80 * U, 24 * U)))
+        {
+            _config.AvatarPath = "";
+            _avatarInput = "";
+        }
+        if (!string.IsNullOrEmpty(_avatarInput) && !File.Exists(_avatarInput))
+            ImGui.TextColored(BadRed, "路径不存在，请重新选择");
+
+        // 预览
+        var wrap = ResolveAvatar().GetWrapOrDefault();
+        if (wrap != null && wrap.Width > 0)
+            ImGui.Image(wrap.Handle, new Vector2(48 * U, 48 * U));
+        ImGui.SameLine();
+        ImGui.TextColored(SubText, "预览（悬浮球与主面板横幅共用）");
+        ImGui.Spacing();
+        ImGui.Separator();
+        ImGui.Spacing();
+
+        ImGui.TextColored(Sakura, "分辨率适配");
+        bool autoUi = _config.AutoUiScale;
+        if (ImGui.Checkbox("自动适配分辨率（按屏幕高度缩放整体布局）", ref autoUi))
+            _config.AutoUiScale = autoUi;
+        ImGui.BeginDisabled(autoUi);
+        float uiScale = _config.UiScale;
+        ImGui.TextColored(TextColor, "手动整体缩放:");
+        ImGui.SameLine();
+        ImGui.PushItemWidth(200 * U);
+        if (ImGui.SliderFloat("##UiScale", ref uiScale, 0.75f, 2.0f, "%.2f"))
+            _config.UiScale = uiScale;
+        ImGui.PopItemWidth();
+        ImGui.EndDisabled();
+
+        bool autoFont = _config.AutoFontScale;
+        if (ImGui.Checkbox("字体随分辨率自动调整", ref autoFont))
+            _config.AutoFontScale = autoFont;
+        float fontScale = _config.FontScale;
+        ImGui.TextColored(TextColor, "基础字号:");
+        ImGui.SameLine();
+        ImGui.PushItemWidth(200 * U);
+        if (ImGui.SliderFloat("##FontScale", ref fontScale, 0.8f, 1.6f, "%.2f"))
+            _config.FontScale = fontScale;
         ImGui.PopItemWidth();
 
         ImGui.Spacing();
@@ -176,87 +274,12 @@ public class SettingsWindow : Window, IDisposable
         ImGui.TextColored(Sky, "信息色");
     }
 
-    private void DrawWageSettings()
-    {
-        ImGui.TextColored(Sakura, "工资计算模块");
-        ImGui.Spacing();
-
-        bool enabled = _config.WageModuleEnabled;
-        if (ImGui.Checkbox("启用工资计算（总开关）", ref enabled))
-            _config.WageModuleEnabled = enabled;
-        ImGui.TextColored(SubText, "关闭时成本按交易记录工资计算；开启后按下列参数推算");
-        ImGui.Spacing();
-
-        ImGui.BeginDisabled(!enabled);
-
-        int workers = _config.WorkerCount;
-        ImGui.TextColored(TextColor, "打工仔人数（不含老板）:");
-        ImGui.SameLine();
-        ImGui.PushItemWidth(90);
-        if (ImGui.InputInt("##WorkerCount", ref workers, 1, 1))
-            _config.WorkerCount = Math.Clamp(workers, 1, 63);
-        ImGui.PopItemWidth();
-
-        double wage = _config.WagePerMapPerPerson;
-        ImGui.TextColored(TextColor, "每人每图工资（万G）:");
-        ImGui.SameLine();
-        ImGui.PushItemWidth(110);
-        if (ImGui.InputDouble("##WagePerMap", ref wage, 0.5, 1, "%.2f"))
-            _config.WagePerMapPerPerson = Math.Max(0, wage);
-        ImGui.PopItemWidth();
-
-        double additional = _config.AdditionalCost;
-        ImGui.TextColored(TextColor, "附加成本（万G）:");
-        ImGui.SameLine();
-        ImGui.PushItemWidth(110);
-        if (ImGui.InputDouble("##AdditionalCost", ref additional, 1, 10, "%.1f"))
-            _config.AdditionalCost = Math.Max(0, additional);
-        ImGui.PopItemWidth();
-
-        ImGui.Spacing();
-        ImGui.Separator();
-        ImGui.Spacing();
-        ImGui.TextColored(Sky, "工资计算器");
-        ImGui.TextColored(SubText, "由「一车总图 + 每人总工资」反推每人每图工资:");
-
-        int totalMaps = 50;
-        double totalWage = 200;
-        ImGui.TextColored(TextColor, "一车总图:");
-        ImGui.SameLine();
-        ImGui.PushItemWidth(90);
-        ImGui.InputInt("##CalcTotalMaps", ref totalMaps);
-        ImGui.PopItemWidth();
-        ImGui.TextColored(TextColor, "每人总工资（万G）:");
-        ImGui.SameLine();
-        ImGui.PushItemWidth(110);
-        ImGui.InputDouble("##CalcTotalWage", ref totalWage, 10, 50, "%.0f");
-        ImGui.PopItemWidth();
-        if (totalMaps > 0)
-        {
-            double perMap = totalWage / totalMaps;
-            ImGui.TextColored(Mint, $"→ 每人每图: {perMap:F1} 万G");
-            ImGui.SameLine();
-            if (ImGui.SmallButton("应用"))
-                _config.WagePerMapPerPerson = perMap;
-        }
-
-        ImGui.EndDisabled();
-
-        ImGui.Spacing();
-        ImGui.Separator();
-        ImGui.Spacing();
-        ImGui.TextColored(Lavender, "当前段预览");
-        double previewWage = _config.WorkerCount * _config.WagePerMapPerPerson * _plugin.DataMapNum * 10000;
-        ImGui.TextColored(SubText, $"地图 {_plugin.DataMapNum} 张 → 推算工资 {previewWage:N0} G");
-        ImGui.TextColored(SubText, "买图/传送消耗按实际记录计入（总览页支出记录）");
-    }
-
     private void DrawItemPriceSettings()
     {
         ImGui.TextColored(Sakura, "物品价格管理");
         ImGui.Spacing();
 
-        ImGui.BeginChild("ItemList", new Vector2(0, 220), true);
+        ImGui.BeginChild("ItemList", new Vector2(0, 220 * U), true);
 
         if (_config.ItemPrices.Count == 0)
             ImGui.TextColored(SubText, "暂无配置物品，请在下方添加");
@@ -271,11 +294,11 @@ public class SettingsWindow : Window, IDisposable
 
             ImGui.Bullet();
             ImGui.TextColored(TextColor, name);
-            ImGui.SameLine(150);
+            ImGui.SameLine(150 * U);
             ImGui.TextColored(Sky, $"单价: {price:N0}万G");
-            ImGui.SameLine(280);
+            ImGui.SameLine(280 * U);
             ImGui.TextColored(Mint, $"加工资: {bonus:N0}万G");
-            ImGui.SameLine(410);
+            ImGui.SameLine(410 * U);
             if (ImGui.SmallButton($"删除##{name}"))
                 itemsToRemove.Add(name);
         }
@@ -297,24 +320,24 @@ public class SettingsWindow : Window, IDisposable
 
         ImGui.TextColored(TextColor, "物品名称:");
         ImGui.SameLine();
-        ImGui.PushItemWidth(160);
+        ImGui.PushItemWidth(160 * U);
         ImGui.InputText("##NewItemName", ref _newItemName, 30);
         ImGui.PopItemWidth();
 
         ImGui.TextColored(TextColor, "单价（万G）:");
         ImGui.SameLine();
-        ImGui.PushItemWidth(100);
+        ImGui.PushItemWidth(100 * U);
         ImGui.InputDouble("##NewItemPrice", ref _newItemPrice, 10, 100, "%.0f");
         ImGui.PopItemWidth();
 
         ImGui.TextColored(TextColor, "加工资（万G/次）:");
         ImGui.SameLine();
-        ImGui.PushItemWidth(100);
+        ImGui.PushItemWidth(100 * U);
         ImGui.InputDouble("##NewItemBonus", ref _newItemBonus, 1, 10, "%.0f");
         ImGui.PopItemWidth();
 
         ImGui.Spacing();
-        if (ImGui.Button("添加物品", new Vector2(110, 26)))
+        if (ImGui.Button("添加物品", new Vector2(110 * U, 26 * U)))
         {
             if (!string.IsNullOrWhiteSpace(_newItemName))
             {
@@ -325,6 +348,85 @@ public class SettingsWindow : Window, IDisposable
                 _newItemBonus = 0;
             }
         }
+    }
+
+    private string _newItemName = "";
+    private double _newItemPrice;
+    private double _newItemBonus;
+
+    private void DrawWageSettings()
+    {
+        ImGui.TextColored(Sakura, "工资计算模块");
+        ImGui.Spacing();
+
+        bool enabled = _config.WageModuleEnabled;
+        if (ImGui.Checkbox("启用工资计算（总开关）", ref enabled))
+            _config.WageModuleEnabled = enabled;
+        ImGui.TextColored(SubText, "关闭时成本按交易记录工资计算；开启后按下列参数推算");
+        ImGui.Spacing();
+
+        ImGui.BeginDisabled(!enabled);
+
+        int workers = _config.WorkerCount;
+        ImGui.TextColored(TextColor, "打工仔人数（不含老板）:");
+        ImGui.SameLine();
+        ImGui.PushItemWidth(90 * U);
+        if (ImGui.InputInt("##WorkerCount", ref workers, 1, 1))
+            _config.WorkerCount = Math.Clamp(workers, 1, 63);
+        ImGui.PopItemWidth();
+
+        double wage = _config.WagePerMapPerPerson;
+        ImGui.TextColored(TextColor, "每人每图工资（万G）:");
+        ImGui.SameLine();
+        ImGui.PushItemWidth(110 * U);
+        if (ImGui.InputDouble("##WagePerMap", ref wage, 0.5, 1, "%.2f"))
+            _config.WagePerMapPerPerson = Math.Max(0, wage);
+        ImGui.PopItemWidth();
+
+        double additional = _config.AdditionalCost;
+        ImGui.TextColored(TextColor, "附加成本（万G）:");
+        ImGui.SameLine();
+        ImGui.PushItemWidth(110 * U);
+        if (ImGui.InputDouble("##AdditionalCost", ref additional, 1, 10, "%.1f"))
+            _config.AdditionalCost = Math.Max(0, additional);
+        ImGui.PopItemWidth();
+
+        ImGui.Spacing();
+        ImGui.Separator();
+        ImGui.Spacing();
+        ImGui.TextColored(Sky, "工资计算器");
+        ImGui.TextColored(SubText, "由「一车总图 + 每人总工资」反推每人每图工资:");
+
+        int totalMaps = 50;
+        double totalWage = 200;
+        ImGui.TextColored(TextColor, "一车总图:");
+        ImGui.SameLine();
+        ImGui.PushItemWidth(90 * U);
+        ImGui.InputInt("##CalcTotalMaps", ref totalMaps);
+        ImGui.PopItemWidth();
+        ImGui.TextColored(TextColor, "每人总工资（万G）:");
+        ImGui.SameLine();
+        ImGui.PushItemWidth(110 * U);
+        ImGui.InputDouble("##CalcTotalWage", ref totalWage, 10, 50, "%.0f");
+        ImGui.PopItemWidth();
+        if (totalMaps > 0)
+        {
+            double perMap = totalWage / totalMaps;
+            ImGui.TextColored(Mint, $"→ 每人每图: {perMap:F1} 万G");
+            ImGui.SameLine();
+            if (ImGui.SmallButton("应用"))
+                _config.WagePerMapPerPerson = perMap;
+        }
+
+        ImGui.EndDisabled();
+
+        ImGui.Spacing();
+        ImGui.Separator();
+        ImGui.Spacing();
+        ImGui.TextColored(Lavender, "当前段预览");
+        double previewWage = _config.WorkerCount * _config.WagePerMapPerPerson * _plugin.DataMapNum * 10000;
+        ImGui.TextColored(SubText, $"地图 {_plugin.DataMapNum} 张 → 推算工资 {previewWage:N0} G");
+        ImGui.TextColored(SubText, "买图/传送消耗按实际记录计入（总览页支出记录）");
     }
 
     private void DrawModuleToggles()
@@ -378,7 +480,7 @@ public class SettingsWindow : Window, IDisposable
         ImGui.Spacing();
         ImGui.TextColored(Lavender, "悬浮球大小");
         int ballSize = _config.FloatBallSize;
-        ImGui.PushItemWidth(200);
+        ImGui.PushItemWidth(200 * U);
         if (ImGui.SliderInt("##BallSize", ref ballSize, 48, 160, "%d px"))
             _config.FloatBallSize = ballSize;
         ImGui.PopItemWidth();
@@ -392,7 +494,7 @@ public class SettingsWindow : Window, IDisposable
 
         string[] modes = { "自动（IPC优先→HTTP→剪贴板）", "仅 IPC", "仅 HTTP", "仅剪贴板" };
         int mode = Math.Clamp(_config.SendMode, 0, 3);
-        ImGui.PushItemWidth(260);
+        ImGui.PushItemWidth(260 * U);
         if (ImGui.Combo("##SendMode", ref mode, modes, modes.Length))
             _config.SendMode = mode;
         ImGui.PopItemWidth();
@@ -400,16 +502,16 @@ public class SettingsWindow : Window, IDisposable
         ImGui.TextColored(TextColor, "邮差 HTTP 端口:");
         ImGui.SameLine();
         int port = _config.PostNamazuPort;
-        ImGui.PushItemWidth(90);
+        ImGui.PushItemWidth(90 * U);
         if (ImGui.InputInt("##Port", ref port))
             _config.PostNamazuPort = Math.Clamp(port, 1, 65535);
         ImGui.PopItemWidth();
 
         ImGui.Spacing();
-        if (ImGui.Button("测试连接", new Vector2(100, 26)))
+        if (ImGui.Button("测试连接", new Vector2(100 * U, 26 * U)))
             _plugin.TestPostNamazu();
         ImGui.SameLine();
-        if (ImGui.Button("重新探测IPC", new Vector2(110, 26)))
+        if (ImGui.Button("重新探测IPC", new Vector2(110 * U, 26 * U)))
             _plugin.RefreshBridge();
 
         ImGui.Spacing();
