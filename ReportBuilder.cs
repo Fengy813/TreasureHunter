@@ -77,7 +77,11 @@ public static class ReportBuilder
             {
                 if (!d.Tiers.TryGetValue(key, out var t)) continue;
                 if (t.DoorRuns.Count > 0)
-                    lines.Add($"{key}选门：{string.Join(" / ", t.DoorRuns)}");
+                    foreach (var run in t.DoorRuns)
+                    {
+                        var sp = run.Split(new[] { ' ' }, 2);
+                        lines.Add(sp.Length == 2 ? $"[{sp[0]}]{TreasureData.TierMapName(key)}: {sp[1]}" : $"[]{TreasureData.TierMapName(key)}: {run}");
+                    }
                 if (t.XmBottom > 0)
                     lines.Add($"{key}选门底数：{t.XmBottom}");
                 if (t.ZpBottom > 0)
@@ -90,7 +94,11 @@ public static class ReportBuilder
             if (d.Tiers.TryGetValue("绿图", out var lv))
             {
                 if (lv.DoorRuns.Count > 0)
-                    lines.Add($"深层运河：{string.Join(" / ", lv.DoorRuns)}");
+                    foreach (var run in lv.DoorRuns)
+                    {
+                        var sp = run.Split(new[] { ' ' }, 2);
+                        lines.Add(sp.Length == 2 ? $"[{sp[0]}]深层运河: {sp[1]}" : $"[]深层运河: {run}");
+                    }
                 if (lv.ZpBottom > 0)
                     lines.Add($"绿图底数：{lv.ZpBottom}");
             }

@@ -284,7 +284,7 @@ public class TreasureData
     /// <summary>选门位置记录1</summary>
     public void AddDoorPosition(string pos)
     {
-        CurrentDoorPath.Add(pos);
+        CurrentDoorPath.Add(pos switch { "一" => "1", "二" => "2", "三" => "3", _ => pos });
     }
 
     /// <summary>选门位置记录2：结算当前路径到对应层</summary>
@@ -292,8 +292,34 @@ public class TreasureData
     {
         if (CurrentDoorPath.Count == 0) return;
         var key = string.IsNullOrEmpty(CurrentTier) ? "G8" : CurrentTier;
-        Tier(key).DoorRuns.Add(string.Join("-", CurrentDoorPath));
+        var digits = string.Concat(CurrentDoorPath.Where(p => p != "X"));
+        Tier(key).DoorRuns.Add($"{DateTime.Now:HH:mm} {digits}");
         CurrentDoorPath.Clear();
+    }
+
+    /// <summary>层→地图简称（报表/路线显示用）</summary>
+    public static string TierMapName(string tier) => tier switch
+    {
+        "G8" => "水城",
+        "G10" => "运河",
+        "G12" => "梦羽",
+        "G14" => "百宝城",
+        "G15" => "育体宝殿",
+        "G17" => "天坑",
+        "G18" => "巡梦金库",
+        "绿图" => "深层运河",
+        _ => tier,
+    };
+
+    /// <summary>当前任务逐层记录（含进行中层，供主界面阅读）</summary>
+    public List<SiteLayer> SiteVisibleLayers
+    {
+        get
+        {
+            var l = new List<SiteLayer>(_siteTask?.layers ?? new List<SiteLayer>());
+            if (_siteLayer != null) l.Add(_siteLayer);
+            return l;
+        }
     }
 
     /// <summary>boss击倒（各层选门/转盘下底 + 额外怪成功）</summary>
@@ -358,8 +384,11 @@ public class TreasureData
         var routes = new List<string>();
         foreach (var kv in Tiers)
         {
-            if (kv.Value.DoorRuns.Count > 0)
-                routes.Add($"{kv.Key}选门:{string.Join("/", kv.Value.DoorRuns)}");
+            foreach (var run in kv.Value.DoorRuns)
+            {
+                var sp = run.Split(new[] { ' ' }, 2);
+                routes.Add(sp.Length == 2 ? $"[{sp[0]}]{TierMapName(kv.Key)}: {sp[1]}" : $"[]{TierMapName(kv.Key)}: {run}");
+            }
         }
         return new SessionSnapshot
         {

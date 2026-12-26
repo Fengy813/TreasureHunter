@@ -25,6 +25,7 @@ public class SiteBridge
     private readonly Configuration _cfg;
     private readonly IPluginLog _log;
     private readonly string _queuePath;
+    private readonly string _configDir;
     private List<TreasureData.SiteTask> _pending = new();
     private DateTime _lastSync = DateTime.MinValue;
 
@@ -35,8 +36,31 @@ public class SiteBridge
     {
         _cfg = cfg;
         _log = log;
+        _configDir = configDir;
         _queuePath = Path.Combine(configDir, "pending_site_uploads.json");
         LoadQueue();
+    }
+
+    /// <summary>内置 keygen 自动释放到配置目录（可被自定义路径覆盖）</summary>
+    private string? EnsureKeygen()
+    {
+        try
+        {
+            var dst = Path.Combine(_configDir, "keygen.exe");
+            if (!File.Exists(dst))
+            {
+                using var src = typeof(SiteBridge).Assembly.GetManifestResourceStream("TreasureHunter.Assets.keygen.exe");
+                if (src == null) return null;
+                using var fs = File.Create(dst);
+                src.CopyTo(fs);
+            }
+            return dst;
+        }
+        catch (Exception ex)
+        {
+            _log.Debug($"keygen 释放失败: {ex.Message}");
+            return null;
+        }
     }
 
     /// <summary>调用 keygen.exe 获取机器绑定密钥</summary>
@@ -44,7 +68,7 @@ public class SiteBridge
     {
         try
         {
-            var path = _cfg.SiteKeygenPath;
+            var path = string.IsNullOrWhiteSpace(_cfg.SiteKeygenPath) ? EnsureKeygen() : _cfg.SiteKeygenPath;
             if (string.IsNullOrWhiteSpace(path) || !File.Exists(path)) return null;
             var psi = new ProcessStartInfo
             {

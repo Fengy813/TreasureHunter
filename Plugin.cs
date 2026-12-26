@@ -481,7 +481,8 @@ public sealed class Plugin : IDalamudPlugin
     {
         var r = choices == 3 ? new[] { "左", "中", "右" }[_diceRng.Next(3)] : new[] { "左", "右" }[_diceRng.Next(2)];
         _chatGui.Print($"[挖宝会计] 选门骰子({choices}选1): {r}");
-        if (_config.DiceSendParty) SendParty($"选门骰子({choices}选1): {r}");
+        if (_config.DiceSendParty)
+            SendParty(_config.DicePartyText.Replace("{choices}", choices.ToString()).Replace("{result}", r));
         return r;
     }
 

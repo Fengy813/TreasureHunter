@@ -51,6 +51,9 @@ public class Configuration
     /// <summary>选门骰子结果是否发送至小队</summary>
     public bool DiceSendParty { get; set; } = true;
 
+    /// <summary>骰子小队语句模板（{choices}=选项数 {result}=结果）</summary>
+    public string DicePartyText { get; set; } = "选门骰子({choices}选1): {result}";
+
     /// <summary>观测站上传开关（人工辅助选门模式）</summary>
     public bool SiteUploadEnabled { get; set; } = false;
 

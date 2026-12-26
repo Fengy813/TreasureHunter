@@ -634,11 +634,44 @@ public class MainWindow : Window, IDisposable
             {
                 if (kv.Value.DoorRuns.Count == 0) continue;
                 any = true;
-                ImGui.TextColored(Sky, $"{kv.Key}:");
-                ImGui.SameLine(60 * U);
-                ImGui.TextWrapped(string.Join(" / ", kv.Value.DoorRuns));
+                foreach (var run in kv.Value.DoorRuns)
+                {
+                    var sp = run.Split(new[] { ' ' }, 2);
+                    ImGui.TextColored(TextColor, sp.Length == 2
+                        ? $"[{sp[0]}]{TreasureData.TierMapName(kv.Key)}: {sp[1]}"
+                        : $"[]{TreasureData.TierMapName(kv.Key)}: {run}");
+                }
             }
             if (!any) ImGui.TextColored(SubText, "暂无选门记录");
+            if (_data.CurrentDoorPath.Count > 0)
+                ImGui.TextColored(Butter, $"进行中: {string.Concat(_data.CurrentDoorPath.Where(p => p != "X"))}");
+        });
+
+        DrawCard("本次副本记录（逐层）", () =>
+        {
+            var layers = _data.SiteVisibleLayers;
+            if (layers.Count == 0) { ImGui.TextColored(SubText, "进入 G10/深层后自动记录"); return; }
+            if (ImGui.BeginTable("RunLayers", 6, ImGuiTableFlags.Borders | ImGuiTableFlags.RowBg | ImGuiTableFlags.SizingFixedFit))
+            {
+                ImGui.TableSetupColumn("层");
+                ImGui.TableSetupColumn("怪物");
+                ImGui.TableSetupColumn("特殊怪");
+                ImGui.TableSetupColumn("战利品");
+                ImGui.TableSetupColumn("选门");
+                ImGui.TableSetupColumn("结果");
+                ImGui.TableHeadersRow();
+                foreach (var ly in layers)
+                {
+                    ImGui.TableNextRow();
+                    ImGui.TableNextColumn(); ImGui.Text(ly.layer_num.ToString());
+                    ImGui.TableNextColumn(); ImGui.Text(ly.monster ?? "-");
+                    ImGui.TableNextColumn(); ImGui.Text(string.Join(",", ly.special_monsters.Select(o => o is Dictionary<string, object> d ? $"{d["name"]}x{d["count"]}" : "")));
+                    ImGui.TableNextColumn(); ImGui.TextWrapped(string.Join(",", ly.items));
+                    ImGui.TableNextColumn(); ImGui.Text(ly.chosen_door ?? "-");
+                    ImGui.TableNextColumn(); ImGui.Text(ly.success == null ? "进行中" : ly.success is bool b ? (b ? "成功" : "失败") : "保送");
+                }
+                ImGui.EndTable();
+            }
         });
 
         DrawCard("下底统计", () =>
@@ -797,6 +830,8 @@ public class MainWindow : Window, IDisposable
     {
         bool send = _config.DiceSendParty;
         if (ImGui.Checkbox("掷骰结果发送至小队", ref send)) _config.DiceSendParty = send;
+        string dt = _config.DicePartyText;
+        if (UiUtil.InputText("小队语句##dicetpl({choices}{result})", ref dt, 120, 200 * U, U)) _config.DicePartyText = dt;
         ImGui.Spacing();
         DrawCard("选门骰子", () =>
         {
