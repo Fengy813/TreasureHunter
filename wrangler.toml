@@ -1,0 +1,9 @@
+name = "treasure-samples"
+main = "worker.js"
+compatibility_date = "2026-01-01"
+
+# 先执行: wrangler kv namespace create SAMPLES
+# 将返回的 id 填入下方
+kv_namespaces = [
+  { binding = "SAMPLES", id = "<替换为你的KV namespace id>" }
+]
