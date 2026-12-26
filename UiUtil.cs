@@ -83,4 +83,102 @@ public static class UiUtil
     }
 
     public static void PopChrome() => ImGui.PopStyleColor(18);
+
+    /// <summary>
+    /// 全量主题推送：覆盖所有 ImGuiCol 与关键 ImGuiStyleVar，
+    /// 使插件观感完全独立于卫月全局样式（同 MissFisher 等插件的做法）
+    /// </summary>
+    public static int PushFullTheme(ThemePalette t)
+    {
+        Vector4 Mix(Vector4 a, Vector4 b, float k) => new(
+            a.X + (b.X - a.X) * k, a.Y + (b.Y - a.Y) * k, a.Z + (b.Z - a.Z) * k, a.W + (b.W - a.W) * k);
+        Vector4 Alpha(Vector4 c, float w) => new(c.X, c.Y, c.Z, w);
+
+        Vector4 Map(ImGuiCol c) => c switch
+        {
+            ImGuiCol.WindowBg or ImGuiCol.PopupBg or ImGuiCol.MenuBarBg => t.WindowBg,
+            ImGuiCol.ChildBg => t.CardBg,
+            ImGuiCol.Border => t.CardBorder,
+            ImGuiCol.BorderShadow => new Vector4(0, 0, 0, 0),
+            ImGuiCol.TitleBg or ImGuiCol.TitleBgCollapsed => Mix(t.WindowBg, new Vector4(0, 0, 0, 1), 0.25f),
+            ImGuiCol.TitleBgActive => t.TitleBg,
+            ImGuiCol.ScrollbarBg => t.WindowBg,
+            ImGuiCol.ScrollbarGrab => Alpha(t.Accent2, 0.5f),
+            ImGuiCol.ScrollbarGrabHovered => Alpha(t.Accent2, 0.7f),
+            ImGuiCol.ScrollbarGrabActive => t.Accent2,
+            ImGuiCol.CheckMark or ImGuiCol.SliderGrab => t.Accent,
+            ImGuiCol.SliderGrabActive => t.Accent2,
+            ImGuiCol.Button => t.Button,
+            ImGuiCol.ButtonHovered => t.ButtonHover,
+            ImGuiCol.ButtonActive => t.ButtonActive,
+            ImGuiCol.FrameBg => t.FrameBg,
+            ImGuiCol.FrameBgHovered => t.FrameHover,
+            ImGuiCol.FrameBgActive => Mix(t.FrameHover, t.Accent, 0.25f),
+            ImGuiCol.Tab or ImGuiCol.TabUnfocused => t.Tab,
+            ImGuiCol.TabHovered => t.TabHover,
+            ImGuiCol.TabActive or ImGuiCol.TabUnfocusedActive => t.TabActive,
+            ImGuiCol.Header => t.Header,
+            ImGuiCol.HeaderHovered => t.HeaderHover,
+            ImGuiCol.HeaderActive => t.HeaderActive,
+            ImGuiCol.Separator => t.CardBorder,
+            ImGuiCol.SeparatorHovered => Alpha(t.Accent, 0.6f),
+            ImGuiCol.SeparatorActive => t.Accent,
+            ImGuiCol.ResizeGrip => Alpha(t.Accent2, 0.3f),
+            ImGuiCol.ResizeGripHovered => Alpha(t.Accent2, 0.6f),
+            ImGuiCol.ResizeGripActive => t.Accent2,
+            ImGuiCol.Text => t.Text,
+            ImGuiCol.TextDisabled => t.Sub,
+            ImGuiCol.TextSelectedBg => Alpha(t.Accent, 0.35f),
+            ImGuiCol.DragDropTarget => t.Accent,
+            ImGuiCol.NavHighlight or ImGuiCol.NavWindowingHighlight => Alpha(t.Accent, 0.8f),
+            ImGuiCol.NavWindowingDimBg or ImGuiCol.ModalWindowDimBg => new Vector4(0, 0, 0, 0.5f),
+            ImGuiCol.PlotLines => t.Accent2,
+            ImGuiCol.PlotHistogram => t.Accent,
+            ImGuiCol.TableHeaderBg => t.CardBg,
+            ImGuiCol.TableBorderStrong => t.CardBorder,
+            ImGuiCol.TableBorderLight => Alpha(t.CardBorder, 0.4f),
+            ImGuiCol.TableRowBg => new Vector4(0, 0, 0, 0),
+            ImGuiCol.TableRowBgAlt => Alpha(t.CardBg, 0.5f),
+            ImGuiCol.DockingPreview => Alpha(t.Accent, 0.3f),
+            ImGuiCol.DockingEmptyBg => t.WindowBg,
+            _ => t.Text,
+        };
+
+        int colors = 0;
+        for (int i = 0; i < (int)ImGuiCol.Count; i++)
+        {
+            ImGui.PushStyleColor((ImGuiCol)i, Map((ImGuiCol)i));
+            colors++;
+        }
+
+        int vars = 0;
+        void V(ImGuiStyleVar v, float x) { ImGui.PushStyleVar(v, x); vars++; }
+        void V2(ImGuiStyleVar v, Vector2 x) { ImGui.PushStyleVar(v, x); vars++; }
+        V(ImGuiStyleVar.WindowRounding, t.WindowRounding);
+        V(ImGuiStyleVar.ChildRounding, t.ChildRounding);
+        V(ImGuiStyleVar.FrameRounding, t.FrameRounding);
+        V(ImGuiStyleVar.PopupRounding, t.FrameRounding);
+        V(ImGuiStyleVar.ScrollbarRounding, t.FrameRounding);
+        V(ImGuiStyleVar.GrabRounding, t.FrameRounding);
+        V(ImGuiStyleVar.TabRounding, t.TabRounding);
+        V(ImGuiStyleVar.WindowBorderSize, 1);
+        V(ImGuiStyleVar.ChildBorderSize, 1);
+        V(ImGuiStyleVar.PopupBorderSize, 1);
+        V(ImGuiStyleVar.FrameBorderSize, 0);
+        V2(ImGuiStyleVar.WindowPadding, new Vector2(8, 8));
+        V2(ImGuiStyleVar.FramePadding, new Vector2(6, 4));
+        V2(ImGuiStyleVar.ItemSpacing, t.Spacing);
+        V2(ImGuiStyleVar.ItemInnerSpacing, new Vector2(4, 4));
+        V(ImGuiStyleVar.IndentSpacing, 16);
+        V(ImGuiStyleVar.ScrollbarSize, 12);
+        V(ImGuiStyleVar.GrabMinSize, 8);
+        V2(ImGuiStyleVar.CellPadding, new Vector2(4, 2));
+        return colors + vars;
+    }
+
+    public static void PopFullTheme(int pushed, int varCount = 19)
+    {
+        ImGui.PopStyleVar(varCount);
+        ImGui.PopStyleColor(pushed - varCount);
+    }
 }

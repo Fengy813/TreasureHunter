@@ -105,6 +105,7 @@ public class MainWindow : Window, IDisposable
         _appliedTheme = _config.Theme;
         var t = ThemePalette.Get(_config.Theme);
         t.ApplyOverrides(_config.TextColors);
+        _pal = t;
         BgColor = t.WindowBg; CardBg = t.CardBg; CardBorder = t.CardBorder;
         Sakura = t.Accent; Lavender = t.Accent2; Mint = t.Good; Butter = t.Warn; Sky = t.Info;
         Plum = t.BannerText; TextColor = t.Text; SubText = t.Sub; GoodGreen = t.Good; BadRed = t.Bad;
@@ -294,38 +295,17 @@ public class MainWindow : Window, IDisposable
     #endregion
 
     #region 样式
+    private ThemePalette _pal = ThemePalette.Get(0);
+    private int _stylePushed;
+
     private void PushStyle()
     {
-        ImGui.PushStyleColor(ImGuiCol.WindowBg, BgColor);
-        ImGui.PushStyleColor(ImGuiCol.ChildBg, CardBg);
-        ImGui.PushStyleColor(ImGuiCol.Border, CardBorder);
-        ImGui.PushStyleColor(ImGuiCol.Button, Btn);
-        ImGui.PushStyleColor(ImGuiCol.ButtonHovered, BtnHover);
-        ImGui.PushStyleColor(ImGuiCol.ButtonActive, BtnActive);
-        ImGui.PushStyleColor(ImGuiCol.FrameBg, FrameBg);
-        ImGui.PushStyleColor(ImGuiCol.FrameBgHovered, FrameHover);
-        ImGui.PushStyleColor(ImGuiCol.TitleBgActive, TitleBg);
-        ImGui.PushStyleColor(ImGuiCol.Tab, Tab);
-        ImGui.PushStyleColor(ImGuiCol.TabHovered, TabHover);
-        ImGui.PushStyleColor(ImGuiCol.TabActive, TabActive);
-        ImGui.PushStyleColor(ImGuiCol.Header, Header);
-        ImGui.PushStyleColor(ImGuiCol.HeaderHovered, HeaderHover);
-        ImGui.PushStyleColor(ImGuiCol.HeaderActive, HeaderActive);
-        ImGui.PushStyleColor(ImGuiCol.PlotHistogram, Sakura);
-        ImGui.PushStyleColor(ImGuiCol.CheckMark, Sakura);
-        ImGui.PushStyleVar(ImGuiStyleVar.WindowRounding, WR);
-        ImGui.PushStyleVar(ImGuiStyleVar.FrameRounding, FR);
-        ImGui.PushStyleVar(ImGuiStyleVar.ChildRounding, CR);
-        ImGui.PushStyleVar(ImGuiStyleVar.TabRounding, TR);
-        ImGui.PushStyleVar(ImGuiStyleVar.ItemSpacing, SpacingV);
-        UiUtil.PushChrome(BgColor, CardBorder, Sakura, Lavender, TextColor, SubText);
+        _stylePushed = UiUtil.PushFullTheme(_pal);
     }
 
     private void PopStyle()
     {
-        UiUtil.PopChrome();
-        ImGui.PopStyleVar(5);
-        ImGui.PopStyleColor(17);
+        UiUtil.PopFullTheme(_stylePushed);
     }
     #endregion
 
