@@ -6,7 +6,7 @@
 
 <p align="center">
   FF14 国服卫月（Dalamud）原生挖宝统计插件 · FF14 原生风格 UI · 可折叠悬浮球<br/>
-  当前版本：1.1
+  当前版本：1.6
 </p>
 
 ---
@@ -99,7 +99,7 @@ dotnet build
 维护者发布更新：
 1. 双击 `pack-release.bat`（编译 + 刷新 `dist/` 与 `icon.png`）
 2. 提交 `dist/`、`icon.png` 及源码改动
-3. `git tag v1.1.0 && git push --tags` → GitHub Actions 自动打包 `dist/` 为 `TreasureHunter.zip` 并发布 Release
+3. `git tag v1.6.0 && git push --tags` → GitHub Actions 自动打包 `dist/` 为 `TreasureHunter.zip` 并发布 Release
 > 无 git 时也可网页操作：上传改动后在 Releases 页手动新建 release 并上传 zip（资产名必须为 TreasureHunter.zip）。
 > 网页上传提示：拖**单个文件**最稳；拖文件夹后务必确认仓库中子文件齐全。
 
