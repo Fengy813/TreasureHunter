@@ -1,0 +1,595 @@
+using System;
+using System.Diagnostics;
+using System.IO;
+using System.Text;
+using Dalamud.Bindings.ImGui;
+using Dalamud.Game.Command;
+using Dalamud.Interface.Textures;
+using Dalamud.Interface.Windowing;
+using Dalamud.Plugin;
+using Dalamud.Plugin.Services;
+using Newtonsoft.Json;
+
+namespace TreasureHunter;
+
+/// <summary>
+/// 挖宝会计 - Dalamud 卫月插件主入口
+/// 
+/// 监听聊天日志自动统计挖宝数据，计算盈亏，支持分段结算、报表导出与小队发送。
+/// </summary>
+public sealed class Plugin : IDalamudPlugin
+{
+    public string Name => "挖宝会计";
+
+    private const string CommandName = "/treasure";
+    private const string ShortCommandName = "/th";
+
+    private readonly IDalamudPluginInterface _pluginInterface;
+    private readonly ICommandManager _commandManager;
+    private readonly IChatGui _chatGui;
+    private readonly IClientState _clientState;
+    private readonly IPluginLog _log;
+
+    private readonly WindowSystem _windowSystem;
+
+    // 鲶鱼精邮差桥接
+    private readonly PostNamazuBridge _bridge;
+
+    // Universalis 市价服务
+    private readonly PriceService _prices;
+
+    private static readonly Random _diceRng = new();
+
+    // 贴图（嵌入资源）
+    private readonly ISharedImmediateTexture _ballTexture;
+    private readonly ISharedImmediateTexture _iconTexture;
+
+    // 核心组件
+    private Configuration _config = null!;
+    private TreasureData _data = null!;
+    private LogParser _logParser = null!;
+    private MainWindow _mainWindow = null!;
+    private SettingsWindow _settingsWindow = null!;
+    private FloatBallWindow _floatBall = null!;
+
+    // 配置文件路径
+    private readonly string _configPath;
+
+    public Plugin(
+        IDalamudPluginInterface pluginInterface,
+        ICommandManager commandManager,
+        IChatGui chatGui,
+        IClientState clientState,
+        IPluginLog log,
+        IDataManager dataManager,
+        IObjectTable objectTable,
+        ITextureProvider textureProvider)
+    {
+        _pluginInterface = pluginInterface;
+        _commandManager = commandManager;
+        _chatGui = chatGui;
+        _clientState = clientState;
+        _log = log;
+
+        // 从嵌入资源加载贴图（悬浮球 + 窗口图标）
+        var asm = typeof(Plugin).Assembly;
+        _ballTexture = textureProvider.GetFromManifestResource(asm, "TreasureHunter.Assets.ball.png");
+        _iconTexture = textureProvider.GetFromManifestResource(asm, "TreasureHunter.Assets.icon.png");
+
+        // 配置文件路径
+        _configPath = Path.Combine(
+            _pluginInterface.ConfigDirectory.FullName,
+            "treasureHunter.json");
+
+        // 加载配置
+        _config = LoadConfig();
+
+        // 市价服务
+        _prices = new PriceService(dataManager, objectTable, log, _config);
+
+        // 鲶鱼精邮差桥接（IPC探测 + HTTP回退）
+        _bridge = new PostNamazuBridge(pluginInterface, _config, log);
+
+        // 初始化数据
+        _data = new TreasureData();
+
+        // 初始化窗口系统
+        _windowSystem = new WindowSystem("TreasureHunter");
+
+        // 创建窗口
+        _mainWindow = new MainWindow(this, _config, _data, _iconTexture, textureProvider, pluginInterface.UiBuilder);
+        _settingsWindow = new SettingsWindow(this, _config, textureProvider, _iconTexture, _prices);
+        _floatBall = new FloatBallWindow(_data, _config, () =>
+        {
+            // 点击悬浮球 → 展开主面板，隐藏悬浮球
+            ExpandFromBall();
+        }, _ballTexture, textureProvider);
+
+        _windowSystem.AddWindow(_mainWindow);
+        _windowSystem.AddWindow(_settingsWindow);
+        _windowSystem.AddWindow(_floatBall);
+
+        _settingsWindow.IsOpen = _config.SettingsWindowVisible;
+
+        // 监听主面板折叠
+        _mainWindow.IsOpen = _config.MainWindowVisible;
+        _floatBall.IsOpen = !_config.MainWindowVisible;
+
+        // 初始化日志解析器
+        _logParser = new LogParser(_chatGui, _config, _data, _prices);
+
+        // 绑定日志解析事件（默语/提醒行为）
+        _logParser.Echo += msg => _chatGui.Print($"[挖宝会计] {msg}");
+        _logParser.ResetDone += () => _chatGui.Print("[挖宝会计] 已重置");
+        _logParser.ResetRequested += RequestReset;
+        _logParser.DiceRequested += n => RollDiceAndSend(n);
+        _logParser.DutyEnd += summary => _chatGui.Print($"[挖宝会计] {summary}");
+        _logParser.DoorGlow += door => _chatGui.Print($"[挖宝会计] {door}{door}{door}！！");
+        _logParser.RollReminder += () => _chatGui.Print("[挖宝会计] roll一下点/捡皮袋/宝箱!");
+        _logParser.Query += SendReport;
+
+        // 注册命令
+        _commandManager.AddHandler(CommandName, new CommandInfo(OnCommand)
+        {
+            HelpMessage = "挖宝会计插件。用法: /treasure [show|settings|split|send|reset|help]",
+            ShowInHelp = true
+        });
+        _commandManager.AddHandler(ShortCommandName, new CommandInfo(OnCommand)
+        {
+            HelpMessage = "/treasure 的快捷命令",
+            ShowInHelp = true
+        });
+
+        // UI 绘制
+        _pluginInterface.UiBuilder.Draw += DrawUI;
+        _pluginInterface.UiBuilder.OpenConfigUi += OpenConfigUI;
+
+        _log.Info("挖宝会计插件已加载！使用 /treasure 或 /th 命令。");
+        _chatGui.Print("[挖宝会计] 插件已加载！使用 /treasure 打开主窗口。");
+    }
+
+    #region 配置管理
+
+    private Configuration LoadConfig()
+    {
+        try
+        {
+            if (File.Exists(_configPath))
+            {
+                var json = File.ReadAllText(_configPath);
+                var config = JsonConvert.DeserializeObject<Configuration>(json);
+                if (config == null) return new Configuration();
+                if (config.Version < 2)
+                {
+                    // v2 迁移：物品表重置为新默认（按地图版本分组）
+                    var fresh = new Configuration();
+                    config.ItemPrices = fresh.ItemPrices;
+                    config.ItemBonusWage = fresh.ItemBonusWage;
+                    config.ItemTiers = fresh.ItemTiers;
+                    config.PriceLocked = new Dictionary<string, bool>();
+                    config.Version = 2;
+                }
+                if (config.Theme > 2) config.Theme = 0; // 简约风已移除
+                return config;
+            }
+        }
+        catch (Exception ex)
+        {
+            _log.Error($"加载配置失败: {ex.Message}");
+        }
+        return new Configuration();
+    }
+
+    public void SaveConfig()
+    {
+        try
+        {
+            var dir = Path.GetDirectoryName(_configPath);
+            if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir))
+                Directory.CreateDirectory(dir);
+
+            var json = JsonConvert.SerializeObject(_config, Formatting.Indented);
+            File.WriteAllText(_configPath, json, Encoding.UTF8);
+
+            _chatGui.Print("[挖宝会计] 设置已保存。");
+            _log.Info("配置已保存");
+        }
+        catch (Exception ex)
+        {
+            _log.Error($"保存配置失败: {ex.Message}");
+            _chatGui.Print($"[挖宝会计] 保存设置失败: {ex.Message}");
+        }
+    }
+
+    #endregion
+
+    #region 命令处理
+
+    private void OnCommand(string command, string args)
+    {
+        args = args.Trim().ToLower();
+
+        switch (args)
+        {
+            case "":
+            case "show":
+                ToggleMainWindow();
+                break;
+
+            case "settings":
+            case "config":
+                ToggleSettings();
+                break;
+
+            case "split":
+                SplitSession();
+                break;
+
+            case "send":
+                SendResult();
+                break;
+
+            case "reset":
+                ResetSession();
+                break;
+
+            case "help":
+            case "h":
+                PrintHelp();
+                break;
+
+            default:
+                _chatGui.Print($"[挖宝会计] 未知命令: {args}。输入 /treasure help 查看帮助。");
+                break;
+        }
+    }
+
+    private void PrintHelp()
+    {
+        var help = new StringBuilder();
+        help.AppendLine("═══ 挖宝会计 帮助 ═══");
+        help.AppendLine("/treasure           → 显示/隐藏主窗口");
+        help.AppendLine("/treasure settings  → 打开设置窗口");
+        help.AppendLine("/treasure split     → 分段结算（保存当前进度）");
+        help.AppendLine("/treasure send      → 生成报表（默语+复制到剪贴板）");
+        help.AppendLine("/treasure reset     → 重置当前段数据");
+        help.AppendLine("/treasure help      → 显示此帮助");
+        help.AppendLine("/th                 → /treasure 的快捷命令");
+        help.AppendLine("默语命令: 挖宝重置 / 地图+N / 地图N / 招募内容：xxx / 挖宝查询");
+
+        _chatGui.Print(help.ToString());
+    }
+
+    #endregion
+
+    #region 核心操作
+
+    /// <summary>
+    /// 切换主窗口和悬浮球（二者互斥）
+    /// </summary>
+    public void ToggleMainWindow()
+    {
+        if (_mainWindow.IsOpen)
+            CollapseToBall();
+        else
+            ExpandFromBall();
+    }
+
+    /// <summary>
+    /// 折叠主面板为悬浮球
+    /// </summary>
+    public void CollapseToBall()
+    {
+        _mainWindow.IsOpen = false;
+        _floatBall.IsOpen = true;
+        _config.MainWindowVisible = false;
+    }
+
+    /// <summary>
+    /// 从悬浮球展开主面板
+    /// </summary>
+    public void ExpandFromBall()
+    {
+        _mainWindow.IsOpen = true;
+        _floatBall.IsOpen = false;
+        _config.MainWindowVisible = true;
+    }
+
+    /// <summary>
+    /// 分段结算 - 保存当前进度为快照，然后清零
+    /// </summary>
+    public void SplitSession()
+    {
+        if (_data.MapNum == 0 && _data.PortalNum == 0)
+        {
+            _chatGui.Print("[挖宝会计] 当前没有数据，无需分段。");
+            return;
+        }
+
+        // 创建快照并保存（分段后清零，快照即本段数据）
+        var snapshot = _data.CreateSnapshot(_config);
+
+        _config.SavedSnapshots.Add(snapshot);
+
+        // 保留最近50条
+        while (_config.SavedSnapshots.Count > TreasureData.SampleCap)
+            _config.SavedSnapshots.RemoveAt(0);
+
+        // 重置当前数据
+        _data.Reset();
+
+        SaveConfig();
+
+        var profitStr = snapshot.Profit >= 0
+            ? $"+{snapshot.Profit:N0}"
+            : $"{snapshot.Profit:N0}";
+
+        _chatGui.Print($"[挖宝会计] 分段 #{_config.SavedSnapshots.Count} 已保存！" +
+                       $"本段: {snapshot.MapNum}图 {snapshot.PortalNum}洞 {snapshot.BottomNum}底, 盈亏:{profitStr} G");
+
+        _log.Info($"分段 #{_config.SavedSnapshots.Count} 已保存");
+    }
+
+    /// <summary>
+    /// 重置当前段
+    /// </summary>
+    public void ResetSession()
+    {
+        RequestReset();
+    }
+
+    /// <summary>重置二次确认状态</summary>
+    public bool ResetPending { get; private set; }
+
+    public void RequestReset() => ResetPending = true;
+
+    public void CancelReset() => ResetPending = false;
+
+    public void ConfirmReset(bool exportFirst)
+    {
+        if (exportFirst) ExportCsv();
+        ResetPending = false;
+        _data.Reset();
+        _chatGui.Print("[挖宝会计] 当前段数据已重置。");
+    }
+
+    /// <summary>重看新手引导</summary>
+    public void RestartGuide()
+    {
+        _config.GuideDone = false;
+        _mainWindow.RestartGuide();
+    }
+
+    public PriceService Prices => _prices;
+
+    /// <summary>发送小队消息：邮差优先，失败回退默语+剪贴板</summary>
+    public void SendParty(string text)
+    {
+        if (_bridge.TrySend("/p " + text)) return;
+        _chatGui.Print(text);
+        ImGui.SetClipboardText(text);
+        _chatGui.Print("[挖宝会计] 邮差不可用，已复制剪贴板可粘贴到小队");
+    }
+
+    /// <summary>掷选门骰子并发送小队</summary>
+    public string RollDiceAndSend(int choices)
+    {
+        var r = choices == 3 ? new[] { "左", "中", "右" }[_diceRng.Next(3)] : new[] { "左", "右" }[_diceRng.Next(2)];
+        _chatGui.Print($"[挖宝会计] 选门骰子({choices}选1): {r}");
+        SendParty($"选门骰子({choices}选1): {r}");
+        return r;
+    }
+
+    /// <summary>
+    /// 生成报表（整合版格式）
+    /// channel: e=默语输出; p=复制到剪贴板供粘贴到小队
+    /// 注：邮差不可用时回退默语+剪贴板
+    /// </summary>
+    public void SendReport(string channel)
+    {
+        try
+        {
+            var lines = ReportBuilder.Build(_data, _config);
+            var text = ReportBuilder.BuildText(_data, _config);
+
+            if (channel == "p")
+            {
+                // 尝试通过鲶鱼精邮差逐行 /p 发送
+                int sent = 0;
+                foreach (var line in lines)
+                {
+                    if (_bridge.TrySend("/p " + line)) sent++;
+                    else break;
+                }
+
+                if (sent == lines.Count && sent > 0)
+                {
+                    _chatGui.Print($"[挖宝会计] 已通过鲶鱼精邮差发送 {sent} 行到小队~ ({_bridge.Status})");
+                }
+                else
+                {
+                    // 回退：默语+剪贴板
+                    foreach (var line in lines) _chatGui.Print(line);
+                    ImGui.SetClipboardText(text);
+                    _chatGui.Print($"[挖宝会计] 邮差不可用({_bridge.Status})，报表已复制剪贴板，粘贴到小队即可~");
+                }
+            }
+            else
+            {
+                foreach (var line in lines)
+                    _chatGui.Print(line);
+                ImGui.SetClipboardText(text);
+                _chatGui.Print("[挖宝会计] 报表已复制到剪贴板~");
+            }
+
+            _log.Info("挖宝报表已生成");
+        }
+        catch (Exception ex)
+        {
+            _log.Error($"生成报表失败: {ex.Message}");
+            _chatGui.Print($"[挖宝会计] 生成报表失败: {ex.Message}");
+        }
+    }
+
+    /// <summary>
+    /// 按钮/命令入口：默语报表+剪贴板
+    /// </summary>
+    public void SendResult() => SendReport("e");
+
+    /// <summary>
+    /// 设置窗口开关（配置标志与窗口状态同步）
+    /// </summary>
+    public void ToggleSettings()
+    {
+        _config.SettingsWindowVisible = !_config.SettingsWindowVisible;
+        _settingsWindow.IsOpen = _config.SettingsWindowVisible;
+    }
+
+    /// <summary>
+    /// 设置页测试邮差连接
+    /// </summary>
+    public void TestPostNamazu()
+    {
+        _bridge.ProbeIpc();
+        bool ok = _bridge.TrySend("/e 挖宝会计×鲶鱼精邮差 连接测试");
+        _chatGui.Print(ok
+            ? $"[挖宝会计] 邮差连接成功！({_bridge.Status})"
+            : $"[挖宝会计] 邮差连接失败({_bridge.Status})，将使用剪贴板方案。");
+    }
+
+    public string BridgeStatus => _bridge.Status;
+
+    /// <summary>当前段地图数（设置页预览用）</summary>
+    public int DataMapNum => _data.MapNum;
+
+    public void RefreshBridge() => _bridge.ProbeIpc();
+
+    #region 成果导出
+
+    private string ExportDir
+    {
+        get
+        {
+            var dir = Path.Combine(_pluginInterface.ConfigDirectory.FullName, "exports");
+            Directory.CreateDirectory(dir);
+            return dir;
+        }
+    }
+
+    /// <summary>导出分段历史为CSV（UTF8 BOM，Excel可直接打开）</summary>
+    public void ExportCsv()
+    {
+        try
+        {
+            var sb = new StringBuilder();
+            sb.AppendLine("时间,地图数,绿图数,洞数,底数,神殿数,洋葱成功,洋葱失败,宝团成功,宝团失败,大象成功,大象失败,系统金(G),工资交易(G),工资支出(G),传送费(G),买图(G),收入(G),成本(G),盈亏(G),物品,路线");
+
+            var rows = _config.SavedSnapshots;
+            if (rows.Count == 0)
+                rows = new System.Collections.Generic.List<SessionSnapshot> { _data.CreateSnapshot(_config) };
+
+            foreach (var s in rows)
+            {
+                sb.AppendLine(string.Join(",",
+                    s.Time.ToString("yyyy-MM-dd HH:mm:ss"),
+                    s.MapNum, s.GreenMapNum, s.PortalNum, s.BottomNum, s.TempleNum,
+                    s.OnionSuccess, s.OnionFail, s.TuanSuccess, s.TuanFail, s.ElephantSuccess, s.ElephantFail,
+                    s.Gil.ToString("F0"), s.WorkMoney.ToString("F0"),
+                    s.WageCost.ToString("F0"), s.TeleportCost.ToString("F0"), s.MapPurchaseCost.ToString("F0"),
+                    s.Revenue.ToString("F0"), s.Cost.ToString("F0"), s.Profit.ToString("F0"),
+                    CsvField(string.Join(" / ", s.Items)),
+                    CsvField(s.RouteSummary)));
+            }
+
+            var path = Path.Combine(ExportDir, $"挖宝会计_{DateTime.Now:yyyyMMdd_HHmmss}.csv");
+            File.WriteAllText(path, sb.ToString(), new UTF8Encoding(true));
+            _chatGui.Print($"[挖宝会计] CSV已导出: {path}");
+        }
+        catch (Exception ex)
+        {
+            _chatGui.Print($"[挖宝会计] 导出CSV失败: {ex.Message}");
+        }
+    }
+
+    private static string CsvField(string s)
+    {
+        if (string.IsNullOrEmpty(s)) return "\"\"";
+        return "\"" + s.Replace("\"", "\"\"") + "\"";
+    }
+
+    /// <summary>导出当前报表为TXT</summary>
+    public void ExportTxt()
+    {
+        try
+        {
+            var text = $"挖宝会计报表　{DateTime.Now:yyyy-MM-dd HH:mm:ss}\n" + ReportBuilder.BuildText(_data, _config);
+            var path = Path.Combine(ExportDir, $"挖宝报表_{DateTime.Now:yyyyMMdd_HHmmss}.txt");
+            File.WriteAllText(path, text, new UTF8Encoding(true));
+            _chatGui.Print($"[挖宝会计] 报表已导出: {path}");
+        }
+        catch (Exception ex)
+        {
+            _chatGui.Print($"[挖宝会计] 导出TXT失败: {ex.Message}");
+        }
+    }
+
+    /// <summary>打开导出目录</summary>
+    public void OpenExportFolder()
+    {
+        try
+        {
+            Process.Start(new ProcessStartInfo { FileName = ExportDir, UseShellExecute = true });
+        }
+        catch (Exception ex)
+        {
+            _chatGui.Print($"[挖宝会计] 打开目录失败: {ex.Message}");
+        }
+    }
+
+    #endregion
+
+    /// <summary>
+    /// 打开设置界面
+    /// </summary>
+    private void OpenConfigUI()
+    {
+        _config.SettingsWindowVisible = true;
+        _settingsWindow.IsOpen = true;
+    }
+
+    #endregion
+
+    #region 事件处理
+
+    #endregion
+
+    #region UI 绘制
+
+    private void DrawUI()
+    {
+        _data.TrimEvents();
+        _windowSystem.Draw();
+    }
+
+    #endregion
+
+    #region 生命周期
+
+    public void Dispose()
+    {
+        _logParser?.Dispose();
+        _commandManager.RemoveHandler(CommandName);
+        _commandManager.RemoveHandler(ShortCommandName);
+        _windowSystem.RemoveAllWindows();
+
+        _pluginInterface.UiBuilder.Draw -= DrawUI;
+        _pluginInterface.UiBuilder.OpenConfigUi -= OpenConfigUI;
+
+        // 最后保存一次
+        SaveConfig();
+
+        _log.Info("挖宝会计插件已卸载");
+    }
+
+    #endregion
+}

@@ -6,7 +6,7 @@
 
 <p align="center">
   FF14 国服卫月（Dalamud）原生挖宝统计插件 · FF14 原生风格 UI · 可折叠悬浮球<br/>
-  当前版本：1.8.0.0
+  当前版本：1.8.1.0
 </p>
 
 ---
@@ -45,8 +45,6 @@
 | 新手引导 | 首次打开 4 步气泡引导（含计时/预测/自动记录等新功能），可跳过；设置→模块可重看（按钮宽度随字数自适应） |
 | 耗时计时 | 手动开始/暂停开关，暂停期间不计入耗时 |
 | 选门骰子 | 左/右二选一、左/中/右三选一；结果自动发小队；响应队聊/默语「选门」「选门3」关键词；保留最近10次 |
-| 选门样本库 | 只记录选门图(G8/G10/G12/G14/G17/绿图)：点选实际选的门(左/中/右)，成败由聊天自动判定；本地持久化+层×门成功率统计 |
-| 线上样本库 | 可选配置服务器后上传本地样本、拉取**所有使用者**聚合统计；附 Cloudflare Worker 服务端(server/) |
 | 特殊掉落物 | 物品栏每物品「特」勾选；主界面掉落页特殊掉落物卡片展示；报表过滤同源 |
 | 输入体验 | 全部输入框宽度随内容自适应且预留步进按钮空间，最小宽度加大，不再截字 |
 
@@ -132,7 +130,6 @@ dotnet build
     ├── LogParser.cs           # 聊天日志正则状态机
     ├── ReportBuilder.cs       # 整合版报表生成
     ├── PostNamazuBridge.cs    # 邮差 IPC/HTTP 桥接
-    ├── SampleLib.cs           # 选门样本库(本地+线上)
     ├── PriceService.cs        # Universalis 市价服务
     ├── Theme.cs               # FF14 原生主题调色板
     ├── MainWindow.cs          # 主面板（四分页）
@@ -140,16 +137,6 @@ dotnet build
     ├── FloatBallWindow.cs     # 可拖拽/缩放悬浮球
     └── Assets/                # 内置图标与悬浮球贴图（嵌入DLL）
 ```
-
-## 线上样本库部署（可选）
-
-1. 安装 [wrangler](https://developers.cloudflare.com/workers/wrangler/) 并登录 Cloudflare
-2. `cd server && wrangler kv namespace create SAMPLES` → 把返回 id 填入 `wrangler.toml`
-3. `wrangler deploy` → 得到 `https://treasure-samples.<你的子域>.workers.dev`
-4. 游戏内 设置→模块→线上样本库 填该地址；勾选自动上传或手动「上传本地样本」
-5. 所有配置同一地址的使用者共享聚合统计（`/stats`）
-
-> 不部署则样本库仅本地统计，功能不受影响。
 
 ## 声明
 
