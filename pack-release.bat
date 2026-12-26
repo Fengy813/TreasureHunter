@@ -19,9 +19,10 @@ copy /Y "bin\Release\TreasureHunter.dll" "%DIST%\" >nul
 copy /Y "bin\Release\TreasureHunter.json" "%DIST%\" >nul
 xcopy /Y /E /I "bin\Release\Assets" "%DIST%\Assets" >nul
 copy /Y "%ROOT%TreasureHunter\Assets\icon.png" "%ROOT%icon.png" >nul
+powershell -NoProfile -Command "Compress-Archive -Path '%DIST%\*' -DestinationPath '%ROOT%TreasureHunter.zip' -Force"
 
 echo.
-echo dist/ 与 icon.png 已刷新。
-echo 下一步: 提交 dist/ 与 icon.png → git tag v1.1.0 → git push --tags
-echo CI 将自动发布 Release（TreasureHunter.zip），玩家端检查更新即可。
+echo dist/ 、icon.png 、根目录 TreasureHunter.zip 已刷新。
+echo 过渡期: 提交以上文件后玩家即可安装/更新（raw 直链）。
+echo 正式期: git tag v1.6.0 并推送 → CI 发布 Release，之后可把下载链切回 Releases。
 pause

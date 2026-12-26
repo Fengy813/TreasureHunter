@@ -56,7 +56,8 @@
 2. `/xlplugins` → 可用插件 → 搜「挖宝会计」→ 安装 → 完成
 
 > 若 raw.githubusercontent 连不上，把 URL 前缀换成你可用的 GitHub 加速镜像即可。
-> 更新走 GitHub Releases：分发包为 Release 资产 `TreasureHunter.zip`（无 raw 缓存延迟），玩家端检查更新即可。
+> 当前分发包为仓库根目录 `TreasureHunter.zip`（raw 直链，首次发布前的过渡方案）。
+> 建立首个 Release（推 tag 触发 CI）后，可把 pluginmaster 下载链切回 `releases/latest/download/TreasureHunter.zip` 以避开 raw 缓存。
 
 ## 使用
 
@@ -99,7 +100,8 @@ dotnet build
 维护者发布更新：
 1. 双击 `pack-release.bat`（编译 + 刷新 `dist/` 与 `icon.png`）
 2. 提交 `dist/`、`icon.png` 及源码改动
-3. `git tag v1.6.0 && git push --tags` → GitHub Actions 自动打包 `dist/` 为 `TreasureHunter.zip` 并发布 Release
+3. 过渡期：同时提交根目录 `TreasureHunter.zip`（pack-release 后手动压缩 dist 或沿用现有包），玩家即可安装
+4. `git tag v1.6.0 && git push --tags` → GitHub Actions 自动打包 `dist/` 发布 Release；之后可将下载链切回 Releases
 > 无 git 时也可网页操作：上传改动后在 Releases 页手动新建 release 并上传 zip（资产名必须为 TreasureHunter.zip）。
 > 网页上传提示：拖**单个文件**最稳；拖文件夹后务必确认仓库中子文件齐全。
 
