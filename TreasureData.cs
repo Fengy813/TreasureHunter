@@ -10,6 +10,13 @@ namespace TreasureHunter;
 /// </summary>
 public class TreasureData
 {
+    /// <summary>样本统计上限（张/条）</summary>
+    public const int SampleCap = 10_000_000;
+
+    // 当前魔纹门内状态（额外怪按"每个魔纹"结算，修复跨魔纹串计）
+    private bool _portalActive;
+    private string _portalKind = "";
+
     #region 全局计数器
     /// <summary>地图数</summary>
     public int MapNum { get; set; }
@@ -214,7 +221,8 @@ public class TreasureData
         if (!string.IsNullOrEmpty(CurrentTier))
         {
             Tier(CurrentTier).MapNum++;
-            Hist(cfg, CurrentTier).Maps++;
+            var h = Hist(cfg, CurrentTier);
+            h.Maps = Math.Min(h.Maps + 1, SampleCap);
         }
         Events.Add(new TreasureEvent { Time = DateTime.Now, Type = TreasureEventType.MapUsed, Description = $"地图 {MapNum}" });
     }
@@ -240,6 +248,8 @@ public class TreasureData
         ReachedBottom = ZpBossDown = XmBossDown = ElephantDown = false;
         CurrentDoorPath.Clear();
         CurrentPortalFloors.Clear();
+        _portalActive = false;
+        _portalKind = "";
         _runStartValue = TotalItemValue(cfg) + Gil;
 
         if (isTemple) TempleNum++;
@@ -255,9 +265,26 @@ public class TreasureData
     /// <summary>魔纹</summary>
     public void AddPortal()
     {
+        EvaluatePortal(); // 结算上一个魔纹的额外怪成败
         PortalNum++;
         CurrentPortalFloors.Clear();
+        ZpBossDown = XmBossDown = ElephantDown = false;
+        _portalActive = true;
+        _portalKind = CurrentIsTemple ? "temple" : (CurrentTier == "绿图" ? "green" : "canal");
         Events.Add(new TreasureEvent { Time = DateTime.Now, Type = TreasureEventType.PortalAppeared, Description = $"魔纹 {PortalNum}" });
+    }
+
+    /// <summary>按魔纹结算额外怪：转盘=洋葱 / 选门=宝团 / 绿图=大象</summary>
+    private void EvaluatePortal()
+    {
+        if (!_portalActive) return;
+        switch (_portalKind)
+        {
+            case "temple": if (ZpBossDown) OnionSuccess++; else OnionFail++; break;
+            case "canal": if (XmBossDown) TuanSuccess++; else TuanFail++; break;
+            case "green": if (ElephantDown) ElephantSuccess++; else ElephantFail++; break;
+        }
+        _portalActive = false;
     }
 
     /// <summary>最终区</summary>
@@ -304,19 +331,16 @@ public class TreasureData
         {
             t.ZpBottom++;
             ElephantDown = true;
-            ElephantSuccess++;
         }
         else if (isZp)
         {
             t.ZpBottom++;
             ZpBossDown = true;
-            OnionSuccess++;
         }
         else
         {
             t.XmBottom++;
             XmBossDown = true;
-            TuanSuccess++;
         }
         Events.Add(new TreasureEvent { Time = DateTime.Now, Type = TreasureEventType.BossDown, Description = $"{tier} {(isZp ? "转盘" : "选门")}下底" });
     }
@@ -329,14 +353,12 @@ public class TreasureData
         if (!string.IsNullOrEmpty(CurrentTier))
         {
             var rec = Hist(cfg, CurrentTier);
-            rec.Runs++;
+            rec.Runs = Math.Min(rec.Runs + 1, SampleCap);
             if (ReachedBottom) rec.Bottoms++;
             rec.ValueGil += Math.Max(0, TotalItemValue(cfg) + Gil - _runStartValue);
         }
 
-        if (CurrentIsTemple && !ZpBossDown) OnionFail++;
-        if (!CurrentIsTemple && CurrentTier != "绿图" && !XmBossDown && !string.IsNullOrEmpty(CurrentTier)) TuanFail++;
-        if (CurrentTier == "绿图" && !ElephantDown) ElephantFail++;
+        EvaluatePortal(); // 副本结束结算最后一个魔纹
 
         var summary = $"完成地图数: {MapNum}　绿图: {GreenMapNum}　洞: {PortalNum}　底: {BottomNum}";
         Events.Add(new TreasureEvent { Time = DateTime.Now, Type = TreasureEventType.DutyEnd, Description = summary });
@@ -382,6 +404,12 @@ public class TreasureData
             PortalNum = PortalNum,
             BottomNum = BottomNum,
             TempleNum = TempleNum,
+            OnionSuccess = OnionSuccess,
+            OnionFail = OnionFail,
+            TuanSuccess = TuanSuccess,
+            TuanFail = TuanFail,
+            ElephantSuccess = ElephantSuccess,
+            ElephantFail = ElephantFail,
             Gil = Gil,
             WorkMoney = WorkMoney,
             WageCost = WageCost(cfg),

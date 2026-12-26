@@ -51,6 +51,12 @@ public static class ReportBuilder
     private static string ItemLine(Dictionary<string, int> items) =>
         string.Join("　", items.Where(kv => kv.Value > 0).Select(kv => $"{Name(kv.Key)}×{kv.Value}"));
 
+    /// <summary>报表只输出特殊掉落物时过滤</summary>
+    private static Dictionary<string, int> Filter(Configuration cfg, Dictionary<string, int> src) =>
+        cfg.ReportOnlySpecial
+            ? src.Where(kv => cfg.ItemPrices.ContainsKey(kv.Key)).ToDictionary(kv => kv.Key, kv => kv.Value)
+            : src;
+
     public static List<string> Build(TreasureData d, Configuration cfg)
     {
         var lines = new List<string>
@@ -103,12 +109,12 @@ public static class ReportBuilder
 
         // 掉落内容
         bool anyDrop = false;
-        var global = ItemLine(d.Items);
+        var global = ItemLine(Filter(cfg, d.Items));
         if (global.Length > 0) { lines.Add($"本次掉落内容：{global}"); anyDrop = true; }
         foreach (var key in new[] { "G10", "G12", "G14", "G15", "G17", "G18" })
         {
             if (!d.Tiers.TryGetValue(key, out var t)) continue;
-            var line = ItemLine(t.Items);
+            var line = ItemLine(Filter(cfg, t.Items));
             if (line.Length > 0) { lines.Add($"本次{key}掉落内容：{line}"); anyDrop = true; }
         }
         if (!anyDrop) lines.Add("暂无值钱掉落记录");

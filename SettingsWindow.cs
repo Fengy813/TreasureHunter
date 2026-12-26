@@ -221,7 +221,7 @@ public class SettingsWindow : Window, IDisposable
         ImGui.Spacing();
 
         ImGui.TextColored(Sakura, "自定义头像");
-        UiUtil.InputText("##AvatarPath", ref _avatarInput, 260, 120 * U, U);
+        UiUtil.InputText("##AvatarPath", ref _avatarInput, 260, 160 * U, U);
         ImGui.SameLine();
         if (ImGui.Button("选择文件", new Vector2(80 * U, 24 * U)))
         {
@@ -338,7 +338,7 @@ public class SettingsWindow : Window, IDisposable
         ImGui.TextColored(TextColor, "服务器:");
         ImGui.SameLine();
         string world = _config.UniversalisWorld;
-        if (UiUtil.InputText("##UniWorld", ref world, 32, 80 * U, U)) _config.UniversalisWorld = world;
+        if (UiUtil.InputText("##UniWorld", ref world, 32, 100 * U, U)) _config.UniversalisWorld = world;
         ImGui.SameLine();
         if (ImGui.Button("刷新市价", new Vector2(80 * U, 24 * U)))
             _ = _prices.RefreshAsync(_config.ItemPrices.Keys.Concat(_config.MapPrices.Keys).Concat(new[] { "水晶晶簇" }));
@@ -374,26 +374,26 @@ public class SettingsWindow : Window, IDisposable
                     ImGui.TextColored(SubText, "手动");
                     ImGui.SameLine(0, 6 * U);
                     double manual = _config.ItemPrices[name];
-                    if (UiUtil.InputDouble($"##m_{name}", ref manual, "%.0f", 60 * U, U, 10, 100))
+                    if (UiUtil.InputDouble($"##m_{name}", ref manual, "%.0f", 80 * U, U, 10, 100))
                         _config.ItemPrices[name] = Math.Max(0, manual);
-                    ImGui.SameLine(0, 14 * U);
+                    ImGui.SameLine(0, 18 * U);
                     ImGui.TextColored(SubText, "加工资");
                     ImGui.SameLine(0, 6 * U);
                     double bonus = _config.ItemBonusWage.TryGetValue(name, out var b) ? b : 0;
-                    if (UiUtil.InputDouble($"##b_{name}", ref bonus, "%.0f", 50 * U, U, 1, 10))
+                    if (UiUtil.InputDouble($"##b_{name}", ref bonus, "%.0f", 70 * U, U, 1, 10))
                         _config.ItemBonusWage[name] = Math.Max(0, bonus);
-                    ImGui.SameLine(0, 14 * U);
+                    ImGui.SameLine(0, 18 * U);
                     bool locked = _config.PriceLocked.TryGetValue(name, out var lk) && lk;
                     if (ImGui.Checkbox($"锁##{name}", ref locked))
                         _config.PriceLocked[name] = locked;
                     if (ImGui.IsItemHovered()) ImGui.SetTooltip("锁定后忽略自动估价，只用手动单价");
-                    ImGui.SameLine(0, 14 * U);
+                    ImGui.SameLine(0, 18 * U);
                     int ti = Array.IndexOf(TierKeys, TierOf(name));
                     ImGui.PushItemWidth(70 * U);
                     if (ImGui.Combo($"##t_{name}", ref ti, TierKeys, TierKeys.Length))
                         _config.ItemTiers[name] = TierKeys[Math.Clamp(ti, 0, TierKeys.Length - 1)];
                     ImGui.PopItemWidth();
-                    ImGui.SameLine(0, 14 * U);
+                    ImGui.SameLine(0, 18 * U);
                     if (ImGui.SmallButton($"删##{name}")) toRemove.Add(name);
                     ImGui.Unindent(16 * U);
                     ImGui.Spacing();
@@ -420,7 +420,7 @@ public class SettingsWindow : Window, IDisposable
 
         ImGui.TextColored(TextColor, "物品名称:");
         ImGui.SameLine();
-        UiUtil.InputText("##NewItemName", ref _newItemName, 30, 120 * U, U);
+        UiUtil.InputText("##NewItemName", ref _newItemName, 30, 160 * U, U);
         ImGui.SameLine();
         int nti = Array.IndexOf(TierKeys, _newItemTier);
         ImGui.PushItemWidth(80 * U);
@@ -430,11 +430,11 @@ public class SettingsWindow : Window, IDisposable
 
         ImGui.TextColored(TextColor, "手动单价（万G）:");
         ImGui.SameLine();
-        UiUtil.InputDouble("##NewItemPrice", ref _newItemPrice, "%.0f", 70 * U, U, 10, 100);
+        UiUtil.InputDouble("##NewItemPrice", ref _newItemPrice, "%.0f", 90 * U, U, 10, 100);
 
         ImGui.TextColored(TextColor, "加工资（万G/次）:");
         ImGui.SameLine();
-        UiUtil.InputDouble("##NewItemBonus", ref _newItemBonus, "%.0f", 60 * U, U, 1, 10);
+        UiUtil.InputDouble("##NewItemBonus", ref _newItemBonus, "%.0f", 80 * U, U, 1, 10);
 
         ImGui.Spacing();
         if (ImGui.Button("添加物品", new Vector2(110 * U, 26 * U)))
@@ -473,19 +473,19 @@ public class SettingsWindow : Window, IDisposable
         int workers = _config.WorkerCount;
         ImGui.TextColored(TextColor, "打工仔人数（不含老板）:");
         ImGui.SameLine();
-        if (UiUtil.InputInt("##WorkerCount", ref workers, 50 * U, U, 1, 1))
+        if (UiUtil.InputInt("##WorkerCount", ref workers, 60 * U, U, 1, 1))
             _config.WorkerCount = Math.Clamp(workers, 1, 63);
 
         double wage = _config.WagePerMapPerPerson;
         ImGui.TextColored(TextColor, "每人每图工资（万G）:");
         ImGui.SameLine();
-        if (UiUtil.InputDouble("##WagePerMap", ref wage, "%.2f", 70 * U, U, 0.5, 1))
+        if (UiUtil.InputDouble("##WagePerMap", ref wage, "%.2f", 90 * U, U, 0.5, 1))
             _config.WagePerMapPerPerson = Math.Max(0, wage);
 
         double additional = _config.AdditionalCost;
         ImGui.TextColored(TextColor, "附加成本（万G）:");
         ImGui.SameLine();
-        if (UiUtil.InputDouble("##AdditionalCost", ref additional, "%.1f", 70 * U, U, 1, 10))
+        if (UiUtil.InputDouble("##AdditionalCost", ref additional, "%.1f", 90 * U, U, 1, 10))
             _config.AdditionalCost = Math.Max(0, additional);
 
         ImGui.Spacing();
@@ -498,10 +498,10 @@ public class SettingsWindow : Window, IDisposable
         double totalWage = 200;
         ImGui.TextColored(TextColor, "一车总图:");
         ImGui.SameLine();
-        UiUtil.InputInt("##CalcTotalMaps", ref totalMaps, 50 * U, U);
+        UiUtil.InputInt("##CalcTotalMaps", ref totalMaps, 60 * U, U);
         ImGui.TextColored(TextColor, "每人总工资（万G）:");
         ImGui.SameLine();
-        UiUtil.InputDouble("##CalcTotalWage", ref totalWage, "%.0f", 70 * U, U, 10, 50);
+        UiUtil.InputDouble("##CalcTotalWage", ref totalWage, "%.0f", 90 * U, U, 10, 50);
         if (totalMaps > 0)
         {
             double perMap = totalWage / totalMaps;
@@ -562,6 +562,9 @@ public class SettingsWindow : Window, IDisposable
         v = _config.ReportIncludeRecruitment;
         if (ImGui.Checkbox("包含招募信息", ref v)) _config.ReportIncludeRecruitment = v;
 
+        v = _config.ReportOnlySpecial;
+        if (ImGui.Checkbox("报表只输出特殊掉落物", ref v)) _config.ReportOnlySpecial = v;
+
         ImGui.Spacing();
         ImGui.Separator();
         ImGui.Spacing();
@@ -576,7 +579,7 @@ public class SettingsWindow : Window, IDisposable
                 ImGui.TextColored(TextColor, key);
                 ImGui.SameLine(220 * U);
                 double mp = _config.MapPrices[key];
-                if (UiUtil.InputDouble($"##map_{key}", ref mp, "%.0f", 80 * U, U, 1000, 5000))
+                if (UiUtil.InputDouble($"##map_{key}", ref mp, "%.0f", 100 * U, U, 1000, 5000))
                     _config.MapPrices[key] = Math.Max(0, mp);
             }
             ImGui.Unindent(8 * U);
@@ -619,7 +622,7 @@ public class SettingsWindow : Window, IDisposable
         ImGui.TextColored(TextColor, "邮差 HTTP 端口:");
         ImGui.SameLine();
         int port = _config.PostNamazuPort;
-        if (UiUtil.InputInt("##Port", ref port, 60 * U, U))
+        if (UiUtil.InputInt("##Port", ref port, 80 * U, U))
             _config.PostNamazuPort = Math.Clamp(port, 1, 65535);
 
         ImGui.Spacing();

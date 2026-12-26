@@ -130,6 +130,15 @@ public sealed class Plugin : IDalamudPlugin
         _logParser.ResetRequested += RequestReset;
         _logParser.SummonObserved += s => _lastSummon = s;
         _logParser.DoorObserved += b => _lastDoor = b;
+        // 网络包静默时的聊天统计兜底预测
+        _logParser.SummonObserved += s => SendFallbackForecast($"召唤:{s}");
+        _logParser.DoorObserved += b => SendFallbackForecast(b ? "开门:成功" : "开门:失败");
+        _logParser.DiceRequested += n => RollDiceAndSend(n);
+        _predictor.ResultProduced += line =>
+        {
+            if (_config.PredictionSendMode == 1) _chatGui.Print($"[挖宝会计·预测] {line}");
+            else if (_config.PredictionSendMode == 2) SendParty($"[预测] {line}");
+        };
         _logParser.DutyEnd += summary => _chatGui.Print($"[挖宝会计] {summary}");
         _logParser.DoorGlow += door => _chatGui.Print($"[挖宝会计] {door}{door}{door}！！");
         _logParser.RollReminder += () => _chatGui.Print("[挖宝会计] roll一下点/捡皮袋/宝箱!");
@@ -319,7 +328,7 @@ public sealed class Plugin : IDalamudPlugin
         _config.SavedSnapshots.Add(snapshot);
 
         // 保留最近50条
-        while (_config.SavedSnapshots.Count > 50)
+        while (_config.SavedSnapshots.Count > TreasureData.SampleCap)
             _config.SavedSnapshots.RemoveAt(0);
 
         // 重置当前数据
@@ -370,6 +379,35 @@ public sealed class Plugin : IDalamudPlugin
     public PriceService Prices => _prices;
 
     public PacketPredictor Predictor => _predictor;
+
+    private void SendFallbackForecast(string trigger)
+    {
+        if (_config.PredictionSendMode == 0 || _predictor.CapturedCount > 0) return;
+        var tier = _data.CurrentTier;
+        if (string.IsNullOrEmpty(tier)) return;
+        var (rate, perMap, runs) = TreasureData.Forecast(_config, tier);
+        var line = $"{tier} {trigger}｜历史下底率{rate * 100:F0}% 每图期望{perMap:N0}G (样本{runs})";
+        if (_config.PredictionSendMode == 1) _chatGui.Print($"[挖宝会计·预测] {line}");
+        else SendParty($"[预测] {line}");
+    }
+
+    /// <summary>发送小队消息：邮差优先，失败回退默语+剪贴板</summary>
+    public void SendParty(string text)
+    {
+        if (_bridge.TrySend("/p " + text)) return;
+        _chatGui.Print(text);
+        ImGui.SetClipboardText(text);
+        _chatGui.Print("[挖宝会计] 邮差不可用，已复制剪贴板可粘贴到小队");
+    }
+
+    /// <summary>掷选门骰子并发送小队</summary>
+    public string RollDiceAndSend(int choices)
+    {
+        var r = _predictor.RollDice(choices);
+        _chatGui.Print($"[挖宝会计] 选门骰子({choices}选1): {r}");
+        SendParty($"选门骰子({choices}选1): {r}");
+        return r;
+    }
 
     /// <summary>
     /// 生成报表（整合版格式）
@@ -473,7 +511,7 @@ public sealed class Plugin : IDalamudPlugin
         try
         {
             var sb = new StringBuilder();
-            sb.AppendLine("时间,地图数,绿图数,洞数,底数,神殿数,系统金(G),工资交易(G),工资支出(G),传送费(G),买图(G),收入(G),成本(G),盈亏(G),物品,路线");
+            sb.AppendLine("时间,地图数,绿图数,洞数,底数,神殿数,洋葱成功,洋葱失败,宝团成功,宝团失败,大象成功,大象失败,系统金(G),工资交易(G),工资支出(G),传送费(G),买图(G),收入(G),成本(G),盈亏(G),物品,路线");
 
             var rows = _config.SavedSnapshots;
             if (rows.Count == 0)
@@ -484,6 +522,7 @@ public sealed class Plugin : IDalamudPlugin
                 sb.AppendLine(string.Join(",",
                     s.Time.ToString("yyyy-MM-dd HH:mm:ss"),
                     s.MapNum, s.GreenMapNum, s.PortalNum, s.BottomNum, s.TempleNum,
+                    s.OnionSuccess, s.OnionFail, s.TuanSuccess, s.TuanFail, s.ElephantSuccess, s.ElephantFail,
                     s.Gil.ToString("F0"), s.WorkMoney.ToString("F0"),
                     s.WageCost.ToString("F0"), s.TeleportCost.ToString("F0"), s.MapPurchaseCost.ToString("F0"),
                     s.Revenue.ToString("F0"), s.Cost.ToString("F0"), s.Profit.ToString("F0"),

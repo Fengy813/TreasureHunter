@@ -23,7 +23,8 @@ public static class UiUtil
     /// <summary>宽度随数值位数伸缩的 double 输入框</summary>
     public static bool InputDouble(string id, ref double v, string fmt, float minW, float u, double step = 0, double stepFast = 0)
     {
-        float pad = (step != 0 ? 44 : 18) * u;
+        // 步进按钮约占 2×22px＋框padding，预留充足避免截字
+        float pad = (step != 0 ? 72 : 26) * u;
         ImGui.PushItemWidth(TextWidth(Fmt(v, fmt), minW, pad));
         bool ch = ImGui.InputDouble(id, ref v, step, stepFast, fmt);
         ImGui.PopItemWidth();
@@ -33,7 +34,7 @@ public static class UiUtil
     /// <summary>宽度随数值位数伸缩的 int 输入框</summary>
     public static bool InputInt(string id, ref int v, float minW, float u, int step = 0, int stepFast = 0)
     {
-        float pad = (step != 0 ? 44 : 18) * u;
+        float pad = (step != 0 ? 72 : 26) * u;
         ImGui.PushItemWidth(TextWidth(v.ToString(), minW, pad));
         bool ch = ImGui.InputInt(id, ref v, step, stepFast);
         ImGui.PopItemWidth();
@@ -43,7 +44,7 @@ public static class UiUtil
     /// <summary>宽度随文本长度伸缩的文本输入框（带上限防溢出）</summary>
     public static bool InputText(string id, ref string s, int max, float minW, float u, float cap = 420)
     {
-        float w = Math.Min(cap * u, TextWidth(s ?? "", minW, 18 * u));
+        float w = Math.Min(cap * u, TextWidth(s ?? "", minW, 26 * u));
         ImGui.PushItemWidth(w);
         bool ch = ImGui.InputText(id, ref s, max);
         ImGui.PopItemWidth();

@@ -26,6 +26,12 @@ public class PacketPredictor : IDisposable
 
     public string Status { get; private set; } = "未启用";
     public readonly List<(string tier, string label, uint round, DateTime time)> EarlyResults = new();
+    /// <summary>捕获到的目标包计数（诊断用）</summary>
+    public int CapturedCount { get; private set; }
+    /// <summary>最近原始包特征（诊断用）</summary>
+    public readonly List<string> RawLog = new();
+    /// <summary>产出提前结果时触发（供频道发送）</summary>
+    public event Action<string>? ResultProduced;
 
     // 原生签名：10×uint + GameObjectId(8B) + bool(1B)
     private delegate void HandleActorControlDelegate(
@@ -87,10 +93,11 @@ public class PacketPredictor : IDisposable
             {
                 if (_cfg.PacketDebug)
                     _log.Info($"[PacketPredict] cat={a1:X4} id={a2} round={a3} p3={a4:X8} p4={a5:X8}");
-                if (a1 == _cfg.PacketCategory)
-                    _queue.Enqueue(new PacketEvent(a2, a3, a4, a5, DateTime.Now));
-                else if (_cfg.PacketDebug)
-                    _cfg.PacketCategory = a1; // 调试模式下自适应类别
+                // 不限类别：messageId 已足够特异（兼容不同客户端类别差异）
+                CapturedCount++;
+                RawLog.Insert(0, $"cat={a1:X4} id={a2} round={a3} p3={a4:X8} p4={a5:X8}");
+                while (RawLog.Count > 8) RawLog.RemoveAt(RawLog.Count - 1);
+                _queue.Enqueue(new PacketEvent(a2, a3, a4, a5, DateTime.Now));
             }
         }
         catch (Exception ex)
@@ -116,7 +123,7 @@ public class PacketPredictor : IDisposable
             if (dup) continue;
 
             if (_cfg.PacketCalLabel.TryGetValue(key, out var label) &&
-                _cfg.PacketCalCount.TryGetValue(key, out var cnt) && cnt >= 2)
+                _cfg.PacketCalCount.TryGetValue(key, out var cnt) && cnt >= 1)
             {
                 Push(tier, label, ev.Round, ev.Time);
             }
@@ -164,6 +171,7 @@ public class PacketPredictor : IDisposable
     {
         EarlyResults.Insert(0, (tier, label, round, time));
         while (EarlyResults.Count > 12) EarlyResults.RemoveAt(EarlyResults.Count - 1);
+        ResultProduced?.Invoke($"{tier} 轮{round} → {label}");
     }
 
     /// <summary>选门骰子：2 选 1 / 3 选 1</summary>

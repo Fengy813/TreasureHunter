@@ -474,7 +474,7 @@ public class MainWindow : Window, IDisposable
             ImGui.Indent(8 * U);
             ImGui.TextColored(SubText, "传送费(G):");
             ImGui.SameLine();
-            UiUtil.InputDouble("##TpIn", ref _inputTeleport, "%.0f", 90 * U, U, 100, 500);
+            UiUtil.InputDouble("##TpIn", ref _inputTeleport, "%.0f", 110 * U, U, 100, 500);
             ImGui.SameLine();
             if (ImGui.SmallButton("记录##tp") && _inputTeleport > 0)
             {
@@ -485,7 +485,7 @@ public class MainWindow : Window, IDisposable
 
             ImGui.TextColored(SubText, "买图(G):");
             ImGui.SameLine();
-            UiUtil.InputDouble("##MapIn", ref _inputMapBuy, "%.0f", 90 * U, U, 1000, 5000);
+            UiUtil.InputDouble("##MapIn", ref _inputMapBuy, "%.0f", 110 * U, U, 1000, 5000);
             ImGui.SameLine();
             if (ImGui.SmallButton("记录##map") && _inputMapBuy > 0)
             {
@@ -744,8 +744,20 @@ public class MainWindow : Window, IDisposable
         if (ImGui.Checkbox("启用网络包实时预测（G10/G12/G15 转盘与开门）", ref pk))
             _config.PacketPredictEnabled = pk;
         ImGui.TextColored(SubText, $"状态: {_plugin.Predictor.Status}　已校准特征: {_plugin.Predictor.CalibratedCount}");
+        ImGui.TextColored(SubText, $"捕获目标包: {_plugin.Predictor.CapturedCount}");
+        if (_config.PacketDebug)
+        {
+            foreach (var raw in _plugin.Predictor.RawLog)
+                ImGui.TextColored(SubText, raw);
+        }
         bool dbg = _config.PacketDebug;
         if (ImGui.Checkbox("网络包调试日志", ref dbg)) _config.PacketDebug = dbg;
+        string[] sendModes = { "关闭", "默语", "小队" };
+        int sm = Math.Clamp(_config.PredictionSendMode, 0, 2);
+        ImGui.PushItemWidth(120 * U);
+        if (ImGui.Combo("预测结果发送##psm", ref sm, sendModes, sendModes.Length))
+            _config.PredictionSendMode = sm;
+        ImGui.PopItemWidth();
         if (pk)
         {
             DrawCard("实时提前结果", () =>
@@ -762,14 +774,14 @@ public class MainWindow : Window, IDisposable
         {
             if (UiUtil.Button("左/右 二选一", U))
             {
-                _diceResult = _plugin.Predictor.RollDice(2);
+                _diceResult = _plugin.RollDiceAndSend(2);
                 _diceRolls.Insert(0, _diceResult);
                 while (_diceRolls.Count > 10) _diceRolls.RemoveAt(_diceRolls.Count - 1);
             }
             ImGui.SameLine();
             if (UiUtil.Button("左/中/右 三选一", U))
             {
-                _diceResult = _plugin.Predictor.RollDice(3);
+                _diceResult = _plugin.RollDiceAndSend(3);
                 _diceRolls.Insert(0, _diceResult);
                 while (_diceRolls.Count > 10) _diceRolls.RemoveAt(_diceRolls.Count - 1);
             }

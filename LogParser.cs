@@ -30,6 +30,8 @@ public class LogParser : IDisposable
     public event Action<string>? SummonObserved;
     /// <summary>聊天确认的开门结果（供网络包校准）</summary>
     public event Action<bool>? DoorObserved;
+    /// <summary>队聊/默语「选门」关键词请求骰子</summary>
+    public event Action<int>? DiceRequested;
     /// <summary>门发光</summary>
     public event Action<string>? DoorGlow;
     /// <summary>roll点提醒</summary>
@@ -57,6 +59,8 @@ public class LogParser : IDisposable
     private static readonly Regex TeleportFee = new(@"^(支付了(?<g>[\d,]+)金币的传送费|传送费(?<g>[\d,]+)金币已支付)。$", RegexOptions.Compiled);
     // 购买地图（市场/商店聊天句式）
     private static readonly Regex MapBought = new(@"^购买了“(?<item>.+?)”(×(?<n>\d+))?。$", RegexOptions.Compiled);
+    // 选门骰子关键词
+    private static readonly Regex DiceCmd = new(@"^选门(3|三选一)?$", RegexOptions.Compiled);
     // 掉落内核
     private static readonly Regex ItemLoot = new(@"^(?<name>[^:]*?)获得了“(?<item>.+?)”×?(?<count>\d{1,4})?。$", RegexOptions.Compiled);
     // 地图数 / 各层地图数
@@ -207,6 +211,13 @@ public class LogParser : IDisposable
         if (isParty && QueryCmd.IsMatch(text))
         {
             Query?.Invoke("p");
+            return;
+        }
+
+        // ---- 选门骰子关键词（队聊/默语） ----
+        if ((isEcho || isParty) && DiceCmd.IsMatch(text))
+        {
+            DiceRequested?.Invoke(text.Contains('3') || text.Contains("三") ? 3 : 2);
             return;
         }
 

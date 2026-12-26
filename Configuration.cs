@@ -62,6 +62,9 @@ public class Configuration
 
     /// <summary>ActorControl LogMessage 类别（调试模式可自适应）</summary>
     public uint PacketCategory { get; set; } = 0x0D;
+
+    /// <summary>预测结果发送：0关闭 1默语 2小队</summary>
+    public int PredictionSendMode { get; set; } = 0;
     #endregion
 
     #region 报表包含项（统计类）
@@ -69,6 +72,9 @@ public class Configuration
     public bool ReportIncludeCanal { get; set; } = true;
     public bool ReportIncludeExtra { get; set; } = true;
     public bool ReportIncludeRecruitment { get; set; } = true;
+
+    /// <summary>报表只输出特殊掉落物（物品模块配置的）</summary>
+    public bool ReportOnlySpecial { get; set; } = false;
     #endregion
 
     #region 窗口状态
@@ -211,6 +217,13 @@ public class SessionSnapshot
     public int PortalNum { get; set; }
     public int BottomNum { get; set; }
     public int TempleNum { get; set; }
+
+    public int OnionSuccess { get; set; }
+    public int OnionFail { get; set; }
+    public int TuanSuccess { get; set; }
+    public int TuanFail { get; set; }
+    public int ElephantSuccess { get; set; }
+    public int ElephantFail { get; set; }
 
     public double Gil { get; set; }
     public double WorkMoney { get; set; }
