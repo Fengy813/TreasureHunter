@@ -50,6 +50,15 @@ public class Configuration
 
     /// <summary>选门骰子结果是否发送至小队</summary>
     public bool DiceSendParty { get; set; } = true;
+
+    /// <summary>观测站上传开关（人工辅助选门模式）</summary>
+    public bool SiteUploadEnabled { get; set; } = false;
+
+    /// <summary>keygen.exe 路径（观测站机器密钥）</summary>
+    public string SiteKeygenPath { get; set; } = "";
+
+    /// <summary>内置副本记录收集（对象表+聊天，脱离ACT）</summary>
+    public bool SiteAutoRecord { get; set; } = true;
     #endregion
 
     #region 提醒自定义（语句+频道：0默语 1小队）

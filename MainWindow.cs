@@ -6,6 +6,7 @@ using System.Numerics;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface.Textures;
 using Dalamud.Interface.Windowing;
+using Newtonsoft.Json.Linq;
 using Dalamud.Plugin;
 using Dalamud.Plugin.Services;
 
@@ -202,6 +203,12 @@ public class MainWindow : Window, IDisposable
             {
                 ImGui.Spacing();
                 DrawDice();
+                ImGui.EndTabItem();
+            }
+            if (ImGui.BeginTabItem("观测站"))
+            {
+                ImGui.Spacing();
+                DrawSite();
                 ImGui.EndTabItem();
             }
             ImGui.EndTabBar();
@@ -716,6 +723,76 @@ public class MainWindow : Window, IDisposable
     #endregion
 
     #region 骰子
+    private void DrawSite()
+    {
+        bool up = _config.SiteUploadEnabled;
+        if (ImGui.Checkbox("上传本插件记录到宝库观测站（人工辅助选门）", ref up)) _config.SiteUploadEnabled = up;
+        ImGui.TextColored(SubText, "内置收集：怪物/特殊怪/门候选自动捕获，选门按目标交互自动判定（可本页手动覆盖）；成败聊天自动判定");
+        ImGui.TextColored(SubText, $"状态: {_plugin.Site.Status}");
+        if (UiUtil.Button("同步全站统计", U)) _ = _plugin.Site.SyncAsync();
+        ImGui.Spacing();
+
+        if (_data.SiteDoorWaiting)
+        {
+            DrawCard("当前层选门（点你实际选的门）", () =>
+            {
+                if (UiUtil.Button("左", U)) _data.SitePick("左");
+                ImGui.SameLine();
+                if (UiUtil.Button("中", U)) _data.SitePick("中");
+                ImGui.SameLine();
+                if (UiUtil.Button("右", U)) _data.SitePick("右");
+            });
+        }
+
+        var stats = _plugin.Site.Stats;
+        if (stats != null)
+        {
+            DrawCard("全站选门成功率（按层合计）", () =>
+            {
+                var ls = stats["layer_stats"] as JObject;
+                if (ls == null) { ImGui.TextColored(SubText, "无 layer_stats"); return; }
+                if (ImGui.BeginTable("SiteStats", 5, ImGuiTableFlags.Borders | ImGuiTableFlags.RowBg | ImGuiTableFlags.SizingFixedFit))
+                {
+                    ImGui.TableSetupColumn("层");
+                    ImGui.TableSetupColumn("左");
+                    ImGui.TableSetupColumn("中");
+                    ImGui.TableSetupColumn("右");
+                    ImGui.TableSetupColumn("样本");
+                    ImGui.TableHeadersRow();
+                    foreach (var layer in ls.Properties())
+                    {
+                        var doors = new Dictionary<string, (int t, int s)>();
+                        int total = 0;
+                        foreach (var mapType in layer.Value.Children<JProperty>())
+                            foreach (var combo in mapType.Value.Children<JProperty>())
+                            {
+                                var ds = combo.Value["doors"] as JObject;
+                                if (ds == null) continue;
+                                foreach (var d in ds.Properties())
+                                {
+                                    int t = (int?)d.Value["total"] ?? 0;
+                                    int s = (int?)d.Value["success"] ?? 0;
+                                    doors.TryGetValue(d.Name, out var cur);
+                                    doors[d.Name] = (cur.t + t, cur.s + s);
+                                    total += t;
+                                }
+                            }
+                        if (total == 0) continue;
+                        ImGui.TableNextRow();
+                        ImGui.TableNextColumn(); ImGui.Text(layer.Name);
+                        foreach (var dn in new[] { "左", "中", "右" })
+                        {
+                            ImGui.TableNextColumn();
+                            ImGui.Text(doors.TryGetValue(dn, out var v) && v.t > 0 ? $"{(double)v.s / v.t * 100:F0}%({v.t})" : "-");
+                        }
+                        ImGui.TableNextColumn(); ImGui.Text(total.ToString());
+                    }
+                    ImGui.EndTable();
+                }
+            });
+        }
+    }
+
     private void DrawDice()
     {
         bool send = _config.DiceSendParty;

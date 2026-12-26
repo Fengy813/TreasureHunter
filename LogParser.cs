@@ -28,6 +28,8 @@ public class LogParser : IDisposable
     public event Action? ResetRequested;
     /// <summary>队聊/默语「选门」关键词请求骰子</summary>
     public event Action<int>? DiceRequested;
+    /// <summary>观测站任务完成待上传</summary>
+    public event Action<TreasureData.SiteTask>? SiteTaskReady;
     /// <summary>门发光</summary>
     public event Action<string>? DoorGlow;
     /// <summary>roll点提醒</summary>
@@ -57,6 +59,10 @@ public class LogParser : IDisposable
     private static readonly Regex MapBought = new(@"^购买了“(?<item>.+?)”(×(?<n>\d+))?。$", RegexOptions.Compiled);
     // 选门骰子关键词
     private static readonly Regex DiceCmd = new(@"^选门(3|三选一)?$", RegexOptions.Compiled);
+    // 观测站采集关键词
+    private static readonly Regex SiteKeyRx = new(@"获得了宝物库的钥匙", RegexOptions.Compiled);
+    private static readonly Regex SiteItemRx = new(@"获得了新的战利品(.+?)。", RegexOptions.Compiled);
+    private static readonly Regex SiteGlowRx = new(@"(左侧|右侧|中间)的门发光了", RegexOptions.Compiled);
     // 掉落内核
     private static readonly Regex ItemLoot = new(@"^(?<name>[^:]*?)获得了“(?<item>.+?)”×?(?<count>\d{1,4})?。$", RegexOptions.Compiled);
     // 地图数 / 各层地图数
@@ -271,6 +277,7 @@ public class LogParser : IDisposable
         if (loot.Success)
         {
             var item = loot.Groups["item"].Value;
+            _data.SiteItem(item);
             // 只统计：水晶晶簇 + 物品模块配置的特殊掉落物（其余忽略）
             if (item != "水晶晶簇" && !_config.ItemPrices.ContainsKey(item)) return;
             int count = 1;
@@ -293,7 +300,13 @@ public class LogParser : IDisposable
         {
             var name = ds.Groups["name"].Value;
             if (DungeonMap.TryGetValue(name, out var info))
+            {
+                var old = _data.SiteEnd("interrupted");
+                if (old != null) SiteTaskReady?.Invoke(old);
+                if (info.tier == "G10") _data.SiteStart("normal");
+                else if (info.tier == "绿图") _data.SiteStart("deep");
                 _data.StartDuty(name, info.tier, info.temple, _config);
+            }
             return;
         }
 
@@ -302,6 +315,8 @@ public class LogParser : IDisposable
         if (de.Success)
         {
             var summary = _data.EndDuty(_config);
+            var st = _data.SiteEnd("finish");
+            if (st != null) SiteTaskReady?.Invoke(st);
             if (_config.DutyEndEcho) DutyEnd?.Invoke(summary);
             return;
         }
@@ -319,6 +334,7 @@ public class LogParser : IDisposable
             _data.AddDoorPosition("X");
             _data.AddBottom();
             _data.FinalizeDoorPath();
+            _data.SiteBottom();
             return;
         }
 
@@ -411,7 +427,23 @@ public class LogParser : IDisposable
         var dg = DoorGlowRe.Match(text);
         if (dg.Success)
         {
+            var gm = SiteGlowRx.Match(text);
+            if (gm.Success)
+                _data.SiteGlow(gm.Groups[1].Value == "左侧" ? "左" : gm.Groups[1].Value == "右侧" ? "右" : "中");
             if (_config.DoorGlowNotice) DoorGlow?.Invoke(dg.Groups["door"].Value);
+            return;
+        }
+
+        // ---- 观测站：钥匙/战利品 ----
+        if (SiteKeyRx.IsMatch(text))
+        {
+            _data.SiteKey();
+            return;
+        }
+        var si = SiteItemRx.Match(text);
+        if (si.Success)
+        {
+            _data.SiteItem(si.Groups[1].Value.Trim());
             return;
         }
     }

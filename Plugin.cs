@@ -42,6 +42,10 @@ public sealed class Plugin : IDalamudPlugin
 
     private static readonly Random _diceRng = new();
     private readonly ConcurrentQueue<string> _partyFallback = new();
+    private readonly SiteBridge _site;
+    private readonly IObjectTable _objectTable;
+    private readonly ITargetManager _targetManager;
+    private DateTime _lastRec = DateTime.MinValue;
 
     // 贴图（嵌入资源）
     private readonly ISharedImmediateTexture _ballTexture;
@@ -66,6 +70,7 @@ public sealed class Plugin : IDalamudPlugin
         IPluginLog log,
         IDataManager dataManager,
         IObjectTable objectTable,
+        ITargetManager targetManager,
         ITextureProvider textureProvider)
     {
         _pluginInterface = pluginInterface;
@@ -73,6 +78,8 @@ public sealed class Plugin : IDalamudPlugin
         _chatGui = chatGui;
         _clientState = clientState;
         _log = log;
+        _objectTable = objectTable;
+        _targetManager = targetManager;
 
         // 从嵌入资源加载贴图（悬浮球 + 窗口图标）
         var asm = typeof(Plugin).Assembly;
@@ -89,6 +96,7 @@ public sealed class Plugin : IDalamudPlugin
 
         // 市价服务
         _prices = new PriceService(dataManager, objectTable, log, _config);
+        _site = new SiteBridge(_config, log, _pluginInterface.ConfigDirectory.FullName);
 
         // 鲶鱼精邮差桥接（IPC探测 + HTTP回退）
         _bridge = new PostNamazuBridge(pluginInterface, _config, log);
@@ -127,6 +135,7 @@ public sealed class Plugin : IDalamudPlugin
         _logParser.ResetDone += () => _chatGui.Print("[挖宝会计] 已重置");
         _logParser.ResetRequested += RequestReset;
         _logParser.DiceRequested += n => RollDiceAndSend(n);
+        _logParser.SiteTaskReady += t => _site.EnqueueUpload(t);
         _logParser.DutyEnd += summary => SendReminder(_config.DutyEndChannel,
             _config.DutyEndText.Replace("{maps}", _data.MapNum.ToString())
                 .Replace("{green}", _data.GreenMapNum.ToString())
@@ -370,6 +379,48 @@ public sealed class Plugin : IDalamudPlugin
 
     public PriceService Prices => _prices;
 
+    public SiteBridge Site => _site;
+
+    /// <summary>内置副本记录：对象表捕获怪物/特殊怪/门候选，目标交互判定选门</summary>
+    private void RecordDuty()
+    {
+        if (!_config.SiteAutoRecord || _data.SiteMapType == null) return;
+        if ((DateTime.Now - _lastRec).TotalMilliseconds < 500) return;
+        _lastRec = DateTime.Now;
+        try
+        {
+            foreach (var obj in _objectTable)
+            {
+                if (obj == null) continue;
+                var name = obj.Name.TextValue;
+                if (obj.ObjectKind == Dalamud.Game.ClientState.Objects.Enums.ObjectKind.BattleNpc)
+                {
+                    if (SiteMonsterNames.Contains(name)) _data.SiteMonster(name);
+                    else if (SiteSpecialNames.Contains(name)) _data.SiteSpecial(name, obj.GameObjectId);
+                }
+                else if (obj.ObjectKind == Dalamud.Game.ClientState.Objects.Enums.ObjectKind.EventObj && _data.SiteDoorWaiting)
+                {
+                    _data.SiteDoorCandidate(obj.GameObjectId, obj.Position.X);
+                }
+            }
+            var tgt = _targetManager.Target;
+            if (tgt != null && _data.SiteDoorWaiting) _data.SiteDoorChosen(tgt.GameObjectId);
+        }
+        catch (Exception ex) { _log.Debug($"副本记录异常: {ex.Message}"); }
+    }
+
+    private static readonly HashSet<string> SiteMonsterNames = new()
+    {
+        "运河绵羊", "运河刺草球", "运河浮蝶", "运河苔小妖",
+        "运河裂钳蟹", "运河魔法风扇", "运河石鳍鲨", "运河血飞蛾",
+        "运河陀罗", "运河大脚巨猿", "运河海石龟", "运河海栖马",
+        "运河阿剌克涅", "运河乌洛里石", "运河守卫", "运河蝎",
+        "运河狗灵", "运河榴弹怪", "运河爆弹怪", "运河鸦天狗",
+        "运河高牢怪龙", "运河弥诺陶洛斯", "运河紫魔花", "运河树精",
+    };
+    private static readonly HashSet<string> SiteSpecialNames = new()
+        { "艾卜哈拉木", "运河王后", "鲶鱼精盗贼", "强欲陷阱" };
+
     /// <summary>发送小队消息：邮差优先，失败回退默语+剪贴板</summary>
     public void SendParty(string text)
     {
@@ -611,6 +662,8 @@ public sealed class Plugin : IDalamudPlugin
     {
         _data.TrimEvents();
         DrainPartyFallback();
+        _site.Tick();
+        RecordDuty();
         if (_config.PersistSession && (DateTime.Now - _lastSessionSave).TotalSeconds > 15) SaveSession();
         _windowSystem.Draw();
     }

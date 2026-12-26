@@ -430,6 +430,151 @@ public class TreasureData
         RecruitmentText = s.RecruitmentText ?? "";
     }
     #endregion
+
+    #region 观测站对接（人工辅助选门）
+    [Serializable]
+    public class SiteLayer
+    {
+        public int layer_num;
+        public string? monster;
+        public List<object> special_monsters = new();
+        public List<string> items = new();
+        public string? chosen_door;
+        public string? door_time;
+        public object? success;
+    }
+
+    [Serializable]
+    public class SiteTask
+    {
+        public string map_type = "";
+        public string? start_time;
+        public string? end_time;
+        public List<string> party_ids = new();
+        public List<SiteLayer> layers = new();
+        public string end_reason = "";
+    }
+
+    private SiteTask? _siteTask;
+    private SiteLayer? _siteLayer;
+    private bool _siteWaiting;
+    private string? _siteGlow;
+    private int _siteLayerNum;
+    private readonly Dictionary<ulong, float> _siteDoors = new();
+
+    private static readonly HashSet<string> SiteMonsters = new()
+    {
+        "运河绵羊", "运河刺草球", "运河浮蝶", "运河苔小妖",
+        "运河裂钳蟹", "运河魔法风扇", "运河石鳍鲨", "运河血飞蛾",
+        "运河陀罗", "运河大脚巨猿", "运河海石龟", "运河海栖马",
+        "运河阿剌克涅", "运河乌洛里石", "运河守卫", "运河蝎",
+        "运河狗灵", "运河榴弹怪", "运河爆弹怪", "运河鸦天狗",
+        "运河高牢怪龙", "运河弥诺陶洛斯", "运河紫魔花", "运河树精",
+    };
+    private static readonly HashSet<string> SiteSpecials = new()
+        { "艾卜哈拉木", "运河王后", "鲶鱼精盗贼", "强欲陷阱" };
+
+    public void SiteMonster(string n)
+    {
+        if (_siteLayer != null && _siteLayer.monster == null) _siteLayer.monster = n;
+    }
+
+    public void SiteSpecial(string n, ulong id)
+    {
+        if (_siteLayer == null) return;
+        foreach (var o in _siteLayer.special_monsters)
+        {
+            if (o is Dictionary<string, object> d && (string)d["name"] == n)
+            {
+                var ids = (List<ulong>)d["ids"];
+                if (!ids.Contains(id)) { ids.Add(id); d["count"] = (int)d["count"] + 1; }
+                return;
+            }
+        }
+        _siteLayer.special_monsters.Add(new Dictionary<string, object>
+        {
+            ["name"] = n, ["ids"] = new List<ulong> { id }, ["count"] = 1,
+        });
+    }
+
+    public void SiteDoorCandidate(ulong id, float x)
+    {
+        if (_siteWaiting) _siteDoors[id] = x;
+    }
+
+    /// <summary>玩家目标=门实体 → 按 PosX 判定方向并记为选门</summary>
+    public void SiteDoorChosen(ulong id)
+    {
+        if (!_siteWaiting || _siteLayer == null) return;
+        if (!_siteDoors.TryGetValue(id, out var x)) return;
+        var dir = x > 15 ? "右" : x < -15 ? "左" : (x >= -2 && x <= 2 ? "中" : null);
+        if (dir != null) SitePick(dir);
+    }
+
+    public bool SiteDoorWaiting => _siteWaiting && _siteLayer != null;
+    public string? SiteMapType => _siteTask?.map_type;
+
+    private static string Iso() => DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ");
+
+    public void SiteStart(string mapType)
+    {
+        _siteTask = new SiteTask { map_type = mapType, start_time = Iso() };
+        _siteLayerNum = 1;
+        _siteLayer = new SiteLayer { layer_num = 1 };
+        _siteWaiting = false;
+        _siteGlow = null;
+    }
+
+    public void SiteKey()
+    {
+        if (_siteTask == null) return;
+        if (_siteLayer != null && !_siteWaiting && (_siteLayer.chosen_door != null || _siteLayer.items.Count > 0))
+        {
+            ResolvePending(_siteLayer.chosen_door != null);
+            _siteLayerNum++;
+            _siteLayer = new SiteLayer { layer_num = _siteLayerNum };
+        }
+        _siteWaiting = true;
+        _siteGlow = null;
+        _siteDoors.Clear();
+    }
+
+    public void SiteItem(string name) => _siteLayer?.items.Add(name);
+
+    public void SiteGlow(string dir) => _siteGlow = dir;
+
+    public void SitePick(string dir)
+    {
+        if (!SiteDoorWaiting || _siteLayer == null) return;
+        _siteLayer.chosen_door = dir;
+        _siteLayer.door_time = Iso();
+        if (_siteGlow != null) _siteLayer.success = "guaranteed";
+        _siteWaiting = false;
+    }
+
+    private void ResolvePending(bool ok)
+    {
+        if (_siteLayer != null && _siteLayer.chosen_door != null && _siteLayer.success == null)
+            _siteLayer.success = ok;
+        if (_siteLayer != null) _siteTask!.layers.Add(_siteLayer);
+        _siteLayer = null;
+    }
+
+    public void SiteBottom() => ResolvePending(true);
+
+    public SiteTask? SiteEnd(string reason)
+    {
+        if (_siteTask == null) return null;
+        ResolvePending(reason == "bottom");
+        _siteTask.end_time = Iso();
+        _siteTask.end_reason = reason;
+        var t = _siteTask;
+        _siteTask = null;
+        _siteLayer = null;
+        _siteWaiting = false;
+        return t;
+    }
+    #endregion
 }
 
 /// <summary>单层统计</summary>
