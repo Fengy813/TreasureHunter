@@ -42,7 +42,6 @@ public sealed class Plugin : IDalamudPlugin
 
     private static readonly Random _diceRng = new();
     private readonly ConcurrentQueue<string> _partyFallback = new();
-    private readonly SiteBridge _site;
     private readonly IObjectTable _objectTable;
     private readonly ITargetManager _targetManager;
     private DateTime _lastRec = DateTime.MinValue;
@@ -96,7 +95,6 @@ public sealed class Plugin : IDalamudPlugin
 
         // 市价服务
         _prices = new PriceService(dataManager, objectTable, log, _config);
-        _site = new SiteBridge(_config, log, _pluginInterface.ConfigDirectory.FullName);
 
         // 鲶鱼精邮差桥接（IPC探测 + HTTP回退）
         _bridge = new PostNamazuBridge(pluginInterface, _config, log);
@@ -104,6 +102,7 @@ public sealed class Plugin : IDalamudPlugin
         // 初始化数据
         _data = new TreasureData();
         LoadSession();
+        LoadSiteQueue();
 
         // 初始化窗口系统
         _windowSystem = new WindowSystem("TreasureHunter");
@@ -135,7 +134,7 @@ public sealed class Plugin : IDalamudPlugin
         _logParser.ResetDone += () => _chatGui.Print("[挖宝会计] 已重置");
         _logParser.ResetRequested += RequestReset;
         _logParser.DiceRequested += n => RollDiceAndSend(n);
-        _logParser.SiteTaskReady += t => _site.EnqueueUpload(t);
+        _logParser.SiteTaskCompleted += EnqueueSiteTask;
         _logParser.DutyEnd += summary => SendReminder(_config.DutyEndChannel,
             _config.DutyEndText.Replace("{maps}", _data.MapNum.ToString())
                 .Replace("{green}", _data.GreenMapNum.ToString())
@@ -379,8 +378,6 @@ public sealed class Plugin : IDalamudPlugin
 
     public PriceService Prices => _prices;
 
-    public SiteBridge Site => _site;
-
     /// <summary>内置副本记录：对象表捕获怪物/特殊怪/门候选，目标交互判定选门</summary>
     private void RecordDuty()
     {
@@ -404,7 +401,7 @@ public sealed class Plugin : IDalamudPlugin
                 }
             }
             var tgt = _targetManager.Target;
-            if (tgt != null && _data.SiteDoorWaiting) _data.SiteDoorChosen(tgt.GameObjectId);
+            if (tgt != null && _data.SiteDoorWaiting && _config.SiteAutoDoor) _data.SiteDoorChosen(tgt.GameObjectId);
         }
         catch (Exception ex) { _log.Debug($"副本记录异常: {ex.Message}"); }
     }
@@ -420,6 +417,59 @@ public sealed class Plugin : IDalamudPlugin
     };
     private static readonly HashSet<string> SiteSpecialNames = new()
         { "艾卜哈拉木", "运河王后", "鲶鱼精盗贼", "强欲陷阱" };
+
+    #region 观测站本地待传队列（等接口秘钥后补传）
+    private readonly List<TreasureData.SiteTask> _sitePending = new();
+
+    private string SiteQueuePath => Path.Combine(_pluginInterface.ConfigDirectory.FullName, "pending_site_tasks.json");
+
+    public int SitePendingCount => _sitePending.Count;
+
+    private void LoadSiteQueue()
+    {
+        try
+        {
+            if (File.Exists(SiteQueuePath))
+                _sitePending.AddRange(JsonConvert.DeserializeObject<List<TreasureData.SiteTask>>(File.ReadAllText(SiteQueuePath)) ?? new());
+        }
+        catch (Exception ex) { _log.Debug($"待传队列读取失败: {ex.Message}"); }
+    }
+
+    private void SaveSiteQueue()
+    {
+        try { File.WriteAllText(SiteQueuePath, JsonConvert.SerializeObject(_sitePending)); }
+        catch (Exception ex) { _log.Debug($"待传队列保存失败: {ex.Message}"); }
+    }
+
+    /// <summary>只保留已结算且已选门的层，避免污染站点数据库</summary>
+    private void EnqueueSiteTask(TreasureData.SiteTask t)
+    {
+        t.layers.RemoveAll(l => l.chosen_door == null || l.success == null);
+        if (t.layers.Count == 0) return;
+        t.plugin_version = typeof(Plugin).Assembly.GetName().Version?.ToString() ?? "";
+        t.nickname = _config.SiteContributor;
+        _sitePending.Add(t);
+        SaveSiteQueue();
+    }
+
+    public void ExportSiteQueue()
+    {
+        try
+        {
+            Directory.CreateDirectory(ExportDir);
+            var path = Path.Combine(ExportDir, $"观测站待传_{DateTime.Now:yyyyMMdd_HHmmss}.json");
+            File.WriteAllText(path, JsonConvert.SerializeObject(_sitePending, Formatting.Indented));
+            _chatGui.Print($"[挖宝会计] 待传队列已导出: {path}");
+        }
+        catch (Exception ex) { _chatGui.Print($"[挖宝会计] 导出失败: {ex.Message}"); }
+    }
+
+    public void ClearSiteQueue()
+    {
+        _sitePending.Clear();
+        SaveSiteQueue();
+    }
+    #endregion
 
     /// <summary>发送小队消息：邮差优先，失败回退默语+剪贴板</summary>
     public void SendParty(string text)
@@ -663,7 +713,6 @@ public sealed class Plugin : IDalamudPlugin
     {
         _data.TrimEvents();
         DrainPartyFallback();
-        _site.Tick();
         RecordDuty();
         if (_config.PersistSession && (DateTime.Now - _lastSessionSave).TotalSeconds > 15) SaveSession();
         _windowSystem.Draw();

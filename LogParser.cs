@@ -28,8 +28,8 @@ public class LogParser : IDisposable
     public event Action? ResetRequested;
     /// <summary>队聊/默语「选门」关键词请求骰子</summary>
     public event Action<int>? DiceRequested;
-    /// <summary>观测站任务完成待上传</summary>
-    public event Action<TreasureData.SiteTask>? SiteTaskReady;
+    /// <summary>副本任务完成（本地待传队列）</summary>
+    public event Action<TreasureData.SiteTask>? SiteTaskCompleted;
     /// <summary>门发光</summary>
     public event Action<string>? DoorGlow;
     /// <summary>roll点提醒</summary>
@@ -302,7 +302,7 @@ public class LogParser : IDisposable
             if (DungeonMap.TryGetValue(name, out var info))
             {
                 var old = _data.SiteEnd("interrupted");
-                if (old != null) SiteTaskReady?.Invoke(old);
+                if (old != null) SiteTaskCompleted?.Invoke(old);
                 if (info.tier == "G10") _data.SiteStart("normal");
                 else if (info.tier == "绿图") _data.SiteStart("deep");
                 _data.StartDuty(name, info.tier, info.temple, _config);
@@ -316,7 +316,7 @@ public class LogParser : IDisposable
         {
             var summary = _data.EndDuty(_config);
             var st = _data.SiteEnd("finish");
-            if (st != null) SiteTaskReady?.Invoke(st);
+            if (st != null) SiteTaskCompleted?.Invoke(st);
             if (_config.DutyEndEcho) DutyEnd?.Invoke(summary);
             return;
         }

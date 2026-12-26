@@ -471,6 +471,8 @@ public class TreasureData
         public string? chosen_door;
         public string? door_time;
         public object? success;
+        /// <summary>选门判定来源：auto/manual/glow（供站点隔离溯源）</summary>
+        public string? door_source;
     }
 
     [Serializable]
@@ -482,6 +484,9 @@ public class TreasureData
         public List<string> party_ids = new();
         public List<SiteLayer> layers = new();
         public string end_reason = "";
+        public string source = "TreasureHunter";
+        public string plugin_version = "";
+        public string nickname = "";
     }
 
     private SiteTask? _siteTask;
@@ -537,7 +542,7 @@ public class TreasureData
         if (!_siteWaiting || _siteLayer == null) return;
         if (!_siteDoors.TryGetValue(id, out var x)) return;
         var dir = x > 15 ? "右" : x < -15 ? "左" : (x >= -2 && x <= 2 ? "中" : null);
-        if (dir != null) SitePick(dir);
+        if (dir != null) SitePick(dir, "auto");
     }
 
     public bool SiteDoorWaiting => _siteWaiting && _siteLayer != null;
@@ -572,11 +577,12 @@ public class TreasureData
 
     public void SiteGlow(string dir) => _siteGlow = dir;
 
-    public void SitePick(string dir)
+    public void SitePick(string dir, string source = "manual")
     {
         if (!SiteDoorWaiting || _siteLayer == null) return;
         _siteLayer.chosen_door = dir;
         _siteLayer.door_time = Iso();
+        _siteLayer.door_source = _siteGlow != null ? "glow" : source;
         if (_siteGlow != null) _siteLayer.success = "guaranteed";
         _siteWaiting = false;
     }

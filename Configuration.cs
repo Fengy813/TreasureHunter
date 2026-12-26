@@ -54,14 +54,14 @@ public class Configuration
     /// <summary>骰子小队语句模板（{choices}=选项数 {result}=结果）</summary>
     public string DicePartyText { get; set; } = "选门骰子({choices}选1): {result}";
 
-    /// <summary>观测站上传开关（人工辅助选门模式）</summary>
-    public bool SiteUploadEnabled { get; set; } = false;
-
-    /// <summary>keygen.exe 路径（观测站机器密钥）</summary>
-    public string SiteKeygenPath { get; set; } = "";
-
     /// <summary>内置副本记录收集（对象表+聊天，脱离ACT）</summary>
     public bool SiteAutoRecord { get; set; } = true;
+
+    /// <summary>选门自动判定（关闭则仅手动点选计入待传）</summary>
+    public bool SiteAutoDoor { get; set; } = true;
+
+    /// <summary>贡献者昵称（随任务上报，便于站点隔离溯源）</summary>
+    public string SiteContributor { get; set; } = "";
     #endregion
 
     #region 提醒自定义（语句+频道：0默语 1小队）
