@@ -38,6 +38,11 @@ public sealed class Plugin : IDalamudPlugin
     // Universalis 市价服务
     private readonly PriceService _prices;
 
+    // 网络包实时预测
+    private readonly PacketPredictor _predictor;
+    private string? _lastSummon;
+    private bool? _lastDoor;
+
     // 贴图（嵌入资源）
     private readonly ISharedImmediateTexture _ballTexture;
     private readonly ISharedImmediateTexture _iconTexture;
@@ -85,6 +90,9 @@ public sealed class Plugin : IDalamudPlugin
         // 市价服务
         _prices = new PriceService(dataManager, objectTable, log, _config);
 
+        // 网络包预测器
+        _predictor = new PacketPredictor(_config, log);
+
         // 鲶鱼精邮差桥接（IPC探测 + HTTP回退）
         _bridge = new PostNamazuBridge(pluginInterface, _config, log);
 
@@ -120,6 +128,8 @@ public sealed class Plugin : IDalamudPlugin
         _logParser.Echo += msg => _chatGui.Print($"[挖宝会计] {msg}");
         _logParser.ResetDone += () => _chatGui.Print("[挖宝会计] 已重置");
         _logParser.ResetRequested += RequestReset;
+        _logParser.SummonObserved += s => _lastSummon = s;
+        _logParser.DoorObserved += b => _lastDoor = b;
         _logParser.DutyEnd += summary => _chatGui.Print($"[挖宝会计] {summary}");
         _logParser.DoorGlow += door => _chatGui.Print($"[挖宝会计] {door}{door}{door}！！");
         _logParser.RollReminder += () => _chatGui.Print("[挖宝会计] roll一下点/捡皮袋/宝箱!");
@@ -166,6 +176,7 @@ public sealed class Plugin : IDalamudPlugin
                     config.PriceLocked = new Dictionary<string, bool>();
                     config.Version = 2;
                 }
+                if (config.Theme > 2) config.Theme = 0; // 简约风已移除
                 return config;
             }
         }
@@ -358,6 +369,8 @@ public sealed class Plugin : IDalamudPlugin
 
     public PriceService Prices => _prices;
 
+    public PacketPredictor Predictor => _predictor;
+
     /// <summary>
     /// 生成报表（整合版格式）
     /// channel: e=默语输出; p=复制到剪贴板供粘贴到小队
@@ -545,6 +558,11 @@ public sealed class Plugin : IDalamudPlugin
     private void DrawUI()
     {
         _data.TrimEvents();
+        if (_config.PacketPredictEnabled) _predictor.Enable();
+        else _predictor.Disable();
+        _predictor.Tick(_data, _lastSummon, _lastDoor);
+        _lastSummon = null;
+        _lastDoor = null;
         _windowSystem.Draw();
     }
 
@@ -554,6 +572,7 @@ public sealed class Plugin : IDalamudPlugin
 
     public void Dispose()
     {
+        _predictor.Dispose();
         _logParser?.Dispose();
         _commandManager.RemoveHandler(CommandName);
         _commandManager.RemoveHandler(ShortCommandName);

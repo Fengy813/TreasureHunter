@@ -26,6 +26,10 @@ public class LogParser : IDisposable
     public event Action? ResetDone;
     /// <summary>手动重置请求（需二次确认）</summary>
     public event Action? ResetRequested;
+    /// <summary>聊天确认的转盘召唤名（供网络包校准）</summary>
+    public event Action<string>? SummonObserved;
+    /// <summary>聊天确认的开门结果（供网络包校准）</summary>
+    public event Action<bool>? DoorObserved;
     /// <summary>门发光</summary>
     public event Action<string>? DoorGlow;
     /// <summary>roll点提醒</summary>
@@ -308,6 +312,7 @@ public class LogParser : IDisposable
             _data.AddDoorPosition("X");
             _data.AddBottom();
             _data.FinalizeDoorPath();
+            DoorObserved?.Invoke(true);
             return;
         }
 
@@ -316,6 +321,7 @@ public class LogParser : IDisposable
         if (dp.Success)
         {
             _data.AddDoorPosition(dp.Groups["pos"].Value);
+            DoorObserved?.Invoke(true);
             return;
         }
 
@@ -328,6 +334,7 @@ public class LogParser : IDisposable
             {
                 _data.AddFloor(cat);
                 _data.CurrentPortalFloors.Add(yishi);
+                SummonObserved?.Invoke(yishi);
             }
             return;
         }

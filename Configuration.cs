@@ -47,6 +47,21 @@ public class Configuration
 
     /// <summary>结果预测总开关（聊天统计级）</summary>
     public bool PredictionEnabled { get; set; } = false;
+
+    /// <summary>网络包实时预测开关（G10/G12/G15 转盘与开门）</summary>
+    public bool PacketPredictEnabled { get; set; } = false;
+
+    /// <summary>网络包调试日志</summary>
+    public bool PacketDebug { get; set; } = false;
+
+    /// <summary>packet 特征→结果 自校准映射</summary>
+    public Dictionary<string, string> PacketCalLabel { get; set; } = new();
+
+    /// <summary>校准置信计数</summary>
+    public Dictionary<string, int> PacketCalCount { get; set; } = new();
+
+    /// <summary>ActorControl LogMessage 类别（调试模式可自适应）</summary>
+    public uint PacketCategory { get; set; } = 0x0D;
     #endregion
 
     #region 报表包含项（统计类）

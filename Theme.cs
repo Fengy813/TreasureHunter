@@ -28,7 +28,6 @@ public class ThemePalette
     {
         1 => Industrial(),
         2 => Pixel(),
-        3 => Minimal(),
         _ => Native(),
     };
 
@@ -149,37 +148,5 @@ public class ThemePalette
         HeaderActive = new(0.25f, 0.26f, 0.50f, 1f),
         BannerA = new(0.12f, 0.14f, 0.32f, 1f),
         BannerB = new(0.07f, 0.08f, 0.20f, 1f),
-    };
-
-    /// <summary>简约风（浅灰白 + 单蓝强调）</summary>
-    private static ThemePalette Minimal() => new()
-    {
-        // 观感适配：窗底略深衬白卡、输入框底深于卡面、警示色加深保证浅底对比
-        WindowBg = new(0.93f, 0.94f, 0.96f, 0.97f),
-        CardBg = new(1.00f, 1.00f, 1.00f, 0.95f),
-        CardBorder = new(0.72f, 0.74f, 0.78f, 0.55f),
-        Accent = new(0.20f, 0.45f, 0.85f, 1f),
-        Accent2 = new(0.45f, 0.50f, 0.58f, 1f),
-        Good = new(0.20f, 0.60f, 0.35f, 1f),
-        Warn = new(0.62f, 0.42f, 0.10f, 1f),
-        Info = new(0.20f, 0.45f, 0.85f, 1f),
-        Bad = new(0.75f, 0.25f, 0.25f, 1f),
-        Text = new(0.15f, 0.16f, 0.18f, 1f),
-        Sub = new(0.42f, 0.44f, 0.48f, 1f),
-        BannerText = new(0.15f, 0.16f, 0.18f, 1f),
-        Button = new(0.88f, 0.89f, 0.91f, 1f),
-        ButtonHover = new(0.80f, 0.81f, 0.84f, 1f),
-        ButtonActive = new(0.74f, 0.75f, 0.78f, 1f),
-        FrameBg = new(0.90f, 0.91f, 0.93f, 1f),
-        FrameHover = new(0.85f, 0.86f, 0.89f, 1f),
-        TitleBg = new(0.85f, 0.86f, 0.88f, 1f),
-        Tab = new(0.90f, 0.90f, 0.92f, 1f),
-        TabHover = new(0.80f, 0.81f, 0.84f, 1f),
-        TabActive = new(0.72f, 0.74f, 0.80f, 1f),
-        Header = new(0.88f, 0.89f, 0.91f, 1f),
-        HeaderHover = new(0.80f, 0.81f, 0.84f, 1f),
-        HeaderActive = new(0.76f, 0.77f, 0.81f, 1f),
-        BannerA = new(0.90f, 0.91f, 0.93f, 1f),
-        BannerB = new(0.82f, 0.83f, 0.86f, 1f),
     };
 }

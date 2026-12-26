@@ -37,6 +37,8 @@ public class MainWindow : Window, IDisposable
     private bool _guideOpened;
     private bool _resetExport;
     private bool _histResetPending;
+    private string? _diceResult;
+    private readonly List<string> _diceRolls = new();
 
     /// <summary>重看新手引导</summary>
     public void RestartGuide()
@@ -257,19 +259,20 @@ public class MainWindow : Window, IDisposable
             {
                 string[] steps =
                 {
-                    "① 总览页看计数与盈亏：地图/魔纹/下底自动统计，金币精确到个位；成本明细悬停可见。",
-                    "② 顶部按钮随时可用：分段=保存本段战绩；汇报=生成报表（有邮差自动发小队）；重置需二次确认。",
-                    "③ 悬浮球：单击展开、按住拖动、滚轮调大小、双击回默认位置、靠边自动吸附；设置→外观可换头像/调缩放。",
+                    "① 总览页：地图/魔纹/下底/系统金自动统计，金币精确到个位；盈亏悬停看明细；底部可暂停/开始计时。",
+                    "② 顶部按钮：分段=保存本段战绩；汇报=生成报表（有邮差自动发小队）；重置需二次确认；历史页可导出CSV/TXT与重置历史。",
+                    "③ 悬浮球：悬停看盈亏；单击展开、拖动移动、滚轮调大小、双击复位、靠边吸附；设置→外观可换头像（方形自动裁圆）。",
+                    "④ 设置：三主题仅改配色；八级文字颜色自由调；物品两行排版+横向滚动；Universalis自动估值可锁定手动价；买图自动记录与结果预测在模块/预测页开关。",
                 };
-                ImGui.TextColored(Sakura, $"新手引导 {_guideStep + 1}/3");
+                ImGui.TextColored(Sakura, $"新手引导 {_guideStep + 1}/4");
                 ImGui.Spacing();
                 ImGui.PushTextWrapPos(360 * U);
                 ImGui.TextWrapped(steps[_guideStep]);
                 ImGui.PopTextWrapPos();
                 ImGui.Spacing();
-                if (ImGui.Button(_guideStep < 2 ? "下一步" : "开始使用", new Vector2(100 * U, 26 * U)))
+                if (UiUtil.Button(_guideStep < 3 ? "下一步" : "开始使用", U))
                 {
-                    if (_guideStep < 2) _guideStep++;
+                    if (_guideStep < 3) _guideStep++;
                     else
                     {
                         _config.GuideDone = true;
@@ -278,7 +281,7 @@ public class MainWindow : Window, IDisposable
                     }
                 }
                 ImGui.SameLine();
-                if (ImGui.Button("跳过", new Vector2(80 * U, 26 * U)))
+                if (UiUtil.Button("跳过", U))
                 {
                     _config.GuideDone = true;
                     _plugin.SaveConfig();
@@ -471,9 +474,7 @@ public class MainWindow : Window, IDisposable
             ImGui.Indent(8 * U);
             ImGui.TextColored(SubText, "传送费(G):");
             ImGui.SameLine();
-            ImGui.PushItemWidth(120 * U);
-            ImGui.InputDouble("##TpIn", ref _inputTeleport, 100, 500, "%.0f");
-            ImGui.PopItemWidth();
+            UiUtil.InputDouble("##TpIn", ref _inputTeleport, "%.0f", 90 * U, U, 100, 500);
             ImGui.SameLine();
             if (ImGui.SmallButton("记录##tp") && _inputTeleport > 0)
             {
@@ -484,9 +485,7 @@ public class MainWindow : Window, IDisposable
 
             ImGui.TextColored(SubText, "买图(G):");
             ImGui.SameLine();
-            ImGui.PushItemWidth(120 * U);
-            ImGui.InputDouble("##MapIn", ref _inputMapBuy, 1000, 5000, "%.0f");
-            ImGui.PopItemWidth();
+            UiUtil.InputDouble("##MapIn", ref _inputMapBuy, "%.0f", 90 * U, U, 1000, 5000);
             ImGui.SameLine();
             if (ImGui.SmallButton("记录##map") && _inputMapBuy > 0)
             {
@@ -738,6 +737,45 @@ public class MainWindow : Window, IDisposable
                 }
                 ImGui.EndTable();
             }
+        });
+
+        ImGui.Spacing();
+        bool pk = _config.PacketPredictEnabled;
+        if (ImGui.Checkbox("启用网络包实时预测（G10/G12/G15 转盘与开门）", ref pk))
+            _config.PacketPredictEnabled = pk;
+        ImGui.TextColored(SubText, $"状态: {_plugin.Predictor.Status}　已校准特征: {_plugin.Predictor.CalibratedCount}");
+        bool dbg = _config.PacketDebug;
+        if (ImGui.Checkbox("网络包调试日志", ref dbg)) _config.PacketDebug = dbg;
+        if (pk)
+        {
+            DrawCard("实时提前结果", () =>
+            {
+                var er = _plugin.Predictor.EarlyResults;
+                if (er.Count == 0)
+                    ImGui.TextColored(SubText, "等待数据包…（首次使用需若干次聊天确认校准）");
+                foreach (var (tier, label, round, time) in er)
+                    ImGui.TextColored(TextColor, $"[{time:HH:mm:ss}] {tier} 轮{round} → {label}");
+            });
+        }
+
+        DrawCard("选门骰子", () =>
+        {
+            if (UiUtil.Button("左/右 二选一", U))
+            {
+                _diceResult = _plugin.Predictor.RollDice(2);
+                _diceRolls.Insert(0, _diceResult);
+                while (_diceRolls.Count > 10) _diceRolls.RemoveAt(_diceRolls.Count - 1);
+            }
+            ImGui.SameLine();
+            if (UiUtil.Button("左/中/右 三选一", U))
+            {
+                _diceResult = _plugin.Predictor.RollDice(3);
+                _diceRolls.Insert(0, _diceResult);
+                while (_diceRolls.Count > 10) _diceRolls.RemoveAt(_diceRolls.Count - 1);
+            }
+            ImGui.Spacing();
+            ImGui.TextColored(Sakura, $"本次: {_diceResult ?? "—"}");
+            ImGui.TextColored(SubText, "最近: " + string.Join(" ", _diceRolls));
         });
     }
     #endregion
