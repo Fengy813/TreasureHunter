@@ -87,10 +87,23 @@ public class TreasureData
     }
 
     public double TotalItemValue(Configuration cfg) =>
-        Items.Sum(kv => kv.Value * (cfg.ItemPrices.TryGetValue(kv.Key, out var p) ? p : 0) * 10000);
+        Items.Sum(kv => kv.Value * PriceOf(cfg, kv.Key) * 10000);
 
     public double TotalItemBonus(Configuration cfg) =>
         Items.Sum(kv => kv.Value * (cfg.ItemBonusWage.TryGetValue(kv.Key, out var b) ? b : 0) * 10000);
+
+    /// <summary>有效单价（万G）：自动估值开启且有市价时用市价，否则手动单价</summary>
+    public static double PriceOf(Configuration cfg, string name)
+    {
+        if (cfg.AutoPriceEnabled && cfg.LivePrices.TryGetValue(name, out var live)) return live;
+        return cfg.ItemPrices.TryGetValue(name, out var p) ? p : 0;
+    }
+
+    /// <summary>事件日志上限（环形裁剪）</summary>
+    public void TrimEvents(int max = 2000)
+    {
+        if (Events.Count > max) Events.RemoveRange(0, Events.Count - max);
+    }
     #endregion
 
     #region 额外怪（洋葱/宝团/大象 成功/失败）

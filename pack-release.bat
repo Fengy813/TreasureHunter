@@ -2,28 +2,26 @@
 chcp 65001 >nul
 setlocal
 REM ============================================
-REM 维护者用：编译 + 刷新仓库分发文件
-REM 产物: latest.zip / icon.png（根目录单文件）
-REM 提交 latest.zip / icon.png / pluginmaster.json 到 GitHub 即完成更新
+REM 维护者用：编译 + 刷新 dist/（CI 发布源）
+REM 流程：本脚本刷新 dist/ 与 icon.png → 提交 → 打 tag(vX.Y.Z) 推送
+REM       GitHub Actions 自动打包 dist 为 TreasureHunter.zip 并发布 Release
+REM       pluginmaster 指向 releases/latest/download/TreasureHunter.zip
 REM ============================================
 cd /d "%~dp0TreasureHunter"
 dotnet build -c Release
 if %ERRORLEVEL% NEQ 0 (echo 编译失败 & pause & exit /b 1)
 
 set "ROOT=%~dp0"
-set "STAGE=%ROOT%release-stage"
-if exist "%STAGE%" rmdir /s /q "%STAGE%"
-mkdir "%STAGE%"
-copy /Y "bin\Release\TreasureHunter.dll" "%STAGE%\" >nul
-copy /Y "bin\Release\TreasureHunter.json" "%STAGE%\" >nul
-xcopy /Y /E /I "bin\Release\Assets" "%STAGE%\Assets" >nul
-
-if exist "%ROOT%latest.zip" del /q "%ROOT%latest.zip"
-powershell -NoProfile -Command "Add-Type -AssemblyName System.IO.Compression.FileSystem; [System.IO.Compression.ZipFile]::CreateFromDirectory('%STAGE%', '%ROOT%latest.zip')"
+set "DIST=%ROOT%dist"
+if exist "%DIST%" rmdir /s /q "%DIST%"
+mkdir "%DIST%"
+copy /Y "bin\Release\TreasureHunter.dll" "%DIST%\" >nul
+copy /Y "bin\Release\TreasureHunter.json" "%DIST%\" >nul
+xcopy /Y /E /I "bin\Release\Assets" "%DIST%\Assets" >nul
 copy /Y "%ROOT%TreasureHunter\Assets\icon.png" "%ROOT%icon.png" >nul
-rmdir /s /q "%STAGE%"
 
 echo.
-echo 仓库包: %ROOT%latest.zip
-echo 提交到 GitHub: latest.zip / icon.png / pluginmaster.json（根目录单文件）
+echo dist/ 与 icon.png 已刷新。
+echo 下一步: 提交 dist/ 与 icon.png → git tag v1.1.0 → git push --tags
+echo CI 将自动发布 Release（TreasureHunter.zip），玩家端检查更新即可。
 pause

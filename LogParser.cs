@@ -24,6 +24,8 @@ public class LogParser : IDisposable
     public event Action<string>? Query;
     /// <summary>重置完成</summary>
     public event Action? ResetDone;
+    /// <summary>手动重置请求（需二次确认）</summary>
+    public event Action? ResetRequested;
     /// <summary>门发光</summary>
     public event Action<string>? DoorGlow;
     /// <summary>roll点提醒</summary>
@@ -160,8 +162,7 @@ public class LogParser : IDisposable
         {
             if (ManualReset.IsMatch(text))
             {
-                _data.Reset();
-                ResetDone?.Invoke();
+                ResetRequested?.Invoke();
                 return;
             }
             var ma = MapAdjust.Match(text);

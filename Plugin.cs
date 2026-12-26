@@ -35,6 +35,9 @@ public sealed class Plugin : IDalamudPlugin
     // 鲶鱼精邮差桥接
     private readonly PostNamazuBridge _bridge;
 
+    // Universalis 市价服务
+    private readonly PriceService _prices;
+
     // 贴图（嵌入资源）
     private readonly ISharedImmediateTexture _ballTexture;
     private readonly ISharedImmediateTexture _iconTexture;
@@ -56,6 +59,8 @@ public sealed class Plugin : IDalamudPlugin
         IChatGui chatGui,
         IClientState clientState,
         IPluginLog log,
+        IDataManager dataManager,
+        IObjectTable objectTable,
         ITextureProvider textureProvider)
     {
         _pluginInterface = pluginInterface;
@@ -77,6 +82,9 @@ public sealed class Plugin : IDalamudPlugin
         // 加载配置
         _config = LoadConfig();
 
+        // 市价服务
+        _prices = new PriceService(dataManager, objectTable, log, _config);
+
         // 鲶鱼精邮差桥接（IPC探测 + HTTP回退）
         _bridge = new PostNamazuBridge(pluginInterface, _config, log);
 
@@ -88,7 +96,7 @@ public sealed class Plugin : IDalamudPlugin
 
         // 创建窗口
         _mainWindow = new MainWindow(this, _config, _data, _iconTexture, textureProvider, pluginInterface.UiBuilder);
-        _settingsWindow = new SettingsWindow(this, _config, textureProvider, _iconTexture);
+        _settingsWindow = new SettingsWindow(this, _config, textureProvider, _iconTexture, _prices);
         _floatBall = new FloatBallWindow(_data, _config, () =>
         {
             // 点击悬浮球 → 展开主面板，隐藏悬浮球
@@ -111,6 +119,7 @@ public sealed class Plugin : IDalamudPlugin
         // 绑定日志解析事件（默语/提醒行为）
         _logParser.Echo += msg => _chatGui.Print($"[挖宝会计] {msg}");
         _logParser.ResetDone += () => _chatGui.Print("[挖宝会计] 已重置");
+        _logParser.ResetRequested += RequestReset;
         _logParser.DutyEnd += summary => _chatGui.Print($"[挖宝会计] {summary}");
         _logParser.DoorGlow += door => _chatGui.Print($"[挖宝会计] {door}{door}{door}！！");
         _logParser.RollReminder += () => _chatGui.Print("[挖宝会计] roll一下点/捡皮袋/宝箱!");
@@ -311,9 +320,32 @@ public sealed class Plugin : IDalamudPlugin
     /// </summary>
     public void ResetSession()
     {
+        RequestReset();
+    }
+
+    /// <summary>重置二次确认状态</summary>
+    public bool ResetPending { get; private set; }
+
+    public void RequestReset() => ResetPending = true;
+
+    public void CancelReset() => ResetPending = false;
+
+    public void ConfirmReset(bool exportFirst)
+    {
+        if (exportFirst) ExportCsv();
+        ResetPending = false;
         _data.Reset();
         _chatGui.Print("[挖宝会计] 当前段数据已重置。");
     }
+
+    /// <summary>重看新手引导</summary>
+    public void RestartGuide()
+    {
+        _config.GuideDone = false;
+        _mainWindow.RestartGuide();
+    }
+
+    public PriceService Prices => _prices;
 
     /// <summary>
     /// 生成报表（整合版格式）
@@ -501,6 +533,7 @@ public sealed class Plugin : IDalamudPlugin
 
     private void DrawUI()
     {
+        _data.TrimEvents();
         _windowSystem.Draw();
     }
 

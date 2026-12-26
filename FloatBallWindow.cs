@@ -26,6 +26,7 @@ public class FloatBallWindow : Window, IDisposable
     private float _bobTimer;
     private bool _hovered;
     private bool _moved;
+    private bool _dbl;
 
     public FloatBallWindow(TreasureData data, Configuration config, Action onClickExpand, ISharedImmediateTexture ballTexture, ITextureProvider tex)
         : base("挖宝悬浮球 ##TreasureHunterBall",
@@ -123,6 +124,13 @@ public class FloatBallWindow : Window, IDisposable
         ImGui.InvisibleButton("##ball_hit", new Vector2(S, S));
         _hovered = ImGui.IsItemHovered();
 
+        // 双击回默认位置
+        if (_hovered && ImGui.IsMouseDoubleClicked(ImGuiMouseButton.Left))
+        {
+            _dbl = true;
+            Position = new Vector2(400, 300);
+        }
+
         if (_hovered)
         {
             float wheel = ImGui.GetIO().MouseWheel;
@@ -138,13 +146,30 @@ public class FloatBallWindow : Window, IDisposable
 
         if (ImGui.IsItemDeactivated())
         {
-            if (!_moved)
+            if (_moved) SnapToEdge();
+            else if (!_dbl)
                 _onClickExpand();
             _moved = false;
+            _dbl = false;
         }
 
         if (_hovered)
-            ImGui.SetTooltip("单击展开 / 按住拖动 / 滚轮调大小");
+            ImGui.SetTooltip("单击展开 / 拖动移动 / 滚轮调大小 / 双击复位");
+    }
+
+    /// <summary>靠边自动吸附</summary>
+    private void SnapToEdge()
+    {
+        var io = ImGui.GetIO();
+        var p = ImGui.GetWindowPos();
+        float s = Math.Clamp(_config.FloatBallSize, 48, 160);
+        const float m = 8;
+        var ds = io.DisplaySize;
+        if (p.X < 24) p.X = m;
+        else if (p.X + s > ds.X - 24) p.X = ds.X - s - m;
+        if (p.Y < 24) p.Y = m;
+        else if (p.Y + s > ds.Y - 24) p.Y = ds.Y - s - m;
+        ImGui.SetWindowPos(p);
     }
 
     private ISharedImmediateTexture ResolveBall()

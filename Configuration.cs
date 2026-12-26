@@ -47,6 +47,19 @@ public class Configuration
 
     /// <summary>字体随分辨率自动调整</summary>
     public bool AutoFontScale { get; set; } = true;
+
+    /// <summary>掉落估值自动化（Universalis 市价）总开关</summary>
+    public bool AutoPriceEnabled { get; set; } = false;
+
+    /// <summary>Universalis 服务器名（空=取当前角色所在服）</summary>
+    public string UniversalisWorld { get; set; } = "";
+
+    /// <summary>新手引导已完成</summary>
+    public bool GuideDone { get; set; } = false;
+
+    /// <summary>运行时市价缓存（万G），不持久化</summary>
+    [JsonIgnore]
+    public Dictionary<string, double> LivePrices { get; set; } = new();
     #endregion
 
     #region 模块开关

@@ -32,6 +32,18 @@ public class MainWindow : Window, IDisposable
     private double _inputTeleport;
     private double _inputMapBuy;
 
+    // 引导与重置确认
+    private int _guideStep;
+    private bool _guideOpened;
+    private bool _resetExport;
+
+    /// <summary>重看新手引导</summary>
+    public void RestartGuide()
+    {
+        _guideStep = 0;
+        _guideOpened = false;
+    }
+
     // 主题色（每帧按配置刷新）
     private Vector4 BgColor, CardBg, CardBorder;
     private Vector4 Sakura, Lavender, Mint, Butter, Sky, Plum;
@@ -171,8 +183,80 @@ public class MainWindow : Window, IDisposable
             ImGui.EndTabBar();
         }
 
+        DrawModals();
+
         PopStyle();
     }
+
+    #region 弹窗（重置确认 / 新手引导）
+    private void DrawModals()
+    {
+        // 重置二次确认
+        if (_plugin.ResetPending) ImGui.OpenPopup("重置确认##th");
+        if (ImGui.BeginPopupModal("重置确认##th", ImGuiWindowFlags.AlwaysAutoResize))
+        {
+            ImGui.TextColored(BadRed, "将清空当前段全部统计数据！");
+            ImGui.TextColored(SubText, "分段历史不受影响。建议先分段或导出。");
+            ImGui.Checkbox("重置前自动导出CSV", ref _resetExport);
+            ImGui.Spacing();
+            if (ImGui.Button("确认重置", new Vector2(100 * U, 26 * U)))
+            {
+                _plugin.ConfirmReset(_resetExport);
+                ImGui.CloseCurrentPopup();
+            }
+            ImGui.SameLine();
+            if (ImGui.Button("取消", new Vector2(80 * U, 26 * U)))
+            {
+                _plugin.CancelReset();
+                ImGui.CloseCurrentPopup();
+            }
+            ImGui.EndPopup();
+        }
+
+        // 首_run 引导
+        if (!_config.GuideDone && IsOpen)
+        {
+            if (!_guideOpened)
+            {
+                _guideOpened = true;
+                ImGui.OpenPopup("新手引导##th");
+            }
+            if (ImGui.BeginPopupModal("新手引导##th", ImGuiWindowFlags.AlwaysAutoResize))
+            {
+                string[] steps =
+                {
+                    "① 总览页看计数与盈亏：地图/魔纹/下底自动统计，金币精确到个位；成本明细悬停可见。",
+                    "② 顶部按钮随时可用：分段=保存本段战绩；汇报=生成报表（有邮差自动发小队）；重置需二次确认。",
+                    "③ 悬浮球：单击展开、按住拖动、滚轮调大小、双击回默认位置、靠边自动吸附；设置→外观可换头像/调缩放。",
+                };
+                ImGui.TextColored(Sakura, $"新手引导 {_guideStep + 1}/3");
+                ImGui.Spacing();
+                ImGui.PushTextWrapPos(360 * U);
+                ImGui.TextWrapped(steps[_guideStep]);
+                ImGui.PopTextWrapPos();
+                ImGui.Spacing();
+                if (ImGui.Button(_guideStep < 2 ? "下一步" : "开始使用", new Vector2(100 * U, 26 * U)))
+                {
+                    if (_guideStep < 2) _guideStep++;
+                    else
+                    {
+                        _config.GuideDone = true;
+                        _plugin.SaveConfig();
+                        ImGui.CloseCurrentPopup();
+                    }
+                }
+                ImGui.SameLine();
+                if (ImGui.Button("跳过", new Vector2(80 * U, 26 * U)))
+                {
+                    _config.GuideDone = true;
+                    _plugin.SaveConfig();
+                    ImGui.CloseCurrentPopup();
+                }
+                ImGui.EndPopup();
+            }
+        }
+    }
+    #endregion
 
     #region 样式
     private void PushStyle()
@@ -417,7 +501,7 @@ public class MainWindow : Window, IDisposable
                     ImGui.TableHeadersRow();
                     foreach (var kv in shown)
                     {
-                        _config.ItemPrices.TryGetValue(kv.Key, out var price);
+                        var price = TreasureData.PriceOf(_config, kv.Key);
                         ImGui.TableNextRow();
                         ImGui.TableNextColumn(); ImGui.Text(kv.Key);
                         ImGui.TableNextColumn(); ImGui.Text($"x{kv.Value}");
@@ -427,7 +511,7 @@ public class MainWindow : Window, IDisposable
                     ImGui.EndTable();
                 }
                 ImGui.Spacing();
-                double sum = shown.Sum(kv => kv.Value * (_config.ItemPrices.TryGetValue(kv.Key, out var p) ? p : 0) * 10000);
+                double sum = shown.Sum(kv => kv.Value * TreasureData.PriceOf(_config, kv.Key) * 10000);
                 ImGui.TextColored(Butter, $"总价值: {sum:N0} G");
             });
 
@@ -528,6 +612,19 @@ public class MainWindow : Window, IDisposable
         ImGui.PopStyleColor(2);
         ImGui.SameLine();
         if (ImGui.Button("打开目录", new Vector2(90 * U, 26 * U))) _plugin.OpenExportFolder();
+        ImGui.Spacing();
+
+        // 事件日志（折叠 + 滚动，上限2000条）
+        if (ImGui.CollapsingHeader($"事件日志 ({_data.Events.Count})"))
+        {
+            ImGui.BeginChild("EventLog", new Vector2(0, 200 * U), true);
+            for (int i = _data.Events.Count - 1; i >= Math.Max(0, _data.Events.Count - 200); i--)
+            {
+                var e = _data.Events[i];
+                ImGui.TextColored(SubText, $"[{e.Time:HH:mm:ss}] {e.Description}");
+            }
+            ImGui.EndChild();
+        }
         ImGui.Spacing();
 
         if (_config.SavedSnapshots.Count == 0)

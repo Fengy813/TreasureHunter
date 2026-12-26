@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Numerics;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface.ImGuiFileDialog;
@@ -19,6 +20,7 @@ public class SettingsWindow : Window, IDisposable
     private readonly Plugin _plugin;
     private readonly ITextureProvider _tex;
     private readonly ISharedImmediateTexture _defaultIcon;
+    private readonly PriceService _prices;
     private readonly FileDialogManager _fileDialog = new();
 
     private string _avatarInput = "";
@@ -40,7 +42,7 @@ public class SettingsWindow : Window, IDisposable
         * (_config.AutoFontScale ? Math.Clamp(ImGui.GetIO().DisplaySize.Y / 1080f, 0.8f, 2.5f) : 1f)
         * FontMul;
 
-    public SettingsWindow(Plugin plugin, Configuration config, ITextureProvider tex, ISharedImmediateTexture defaultIcon)
+    public SettingsWindow(Plugin plugin, Configuration config, ITextureProvider tex, ISharedImmediateTexture defaultIcon, PriceService prices)
         : base("挖宝会计 - 设置 ##TreasureHunterSettings",
                ImGuiWindowFlags.None)
     {
@@ -48,6 +50,7 @@ public class SettingsWindow : Window, IDisposable
         _config = config;
         _tex = tex;
         _defaultIcon = defaultIcon;
+        _prices = prices;
         _avatarInput = config.AvatarPath;
 
         SizeConstraints = new WindowSizeConstraints
@@ -273,6 +276,26 @@ public class SettingsWindow : Window, IDisposable
         ImGui.TextColored(Sakura, "物品价格管理");
         ImGui.Spacing();
 
+        bool autoPrice = _config.AutoPriceEnabled;
+        if (ImGui.Checkbox("启用 Universalis 自动估值（失败回退手动单价）", ref autoPrice))
+        {
+            _config.AutoPriceEnabled = autoPrice;
+            if (autoPrice) _ = _prices.RefreshAsync(_config.ItemPrices.Keys.Concat(new[] { "水晶晶簇" }));
+        }
+        ImGui.TextColored(TextColor, "服务器:");
+        ImGui.SameLine();
+        ImGui.PushItemWidth(120 * U);
+        string world = _config.UniversalisWorld;
+        if (ImGui.InputText("##UniWorld", ref world, 32)) _config.UniversalisWorld = world;
+        ImGui.PopItemWidth();
+        ImGui.SameLine();
+        if (ImGui.Button("刷新市价", new Vector2(80 * U, 24 * U)))
+            _ = _prices.RefreshAsync(_config.ItemPrices.Keys.Concat(new[] { "水晶晶簇" }));
+        ImGui.TextColored(SubText, _prices.Busy
+            ? "刷新中…"
+            : _prices.Status + (_prices.LastUpdate != default ? $"　{_prices.LastUpdate:HH:mm:ss}" : ""));
+        ImGui.Spacing();
+
         ImGui.BeginChild("ItemList", new Vector2(0, 220 * U), true);
 
         if (_config.ItemPrices.Count == 0)
@@ -479,6 +502,10 @@ public class SettingsWindow : Window, IDisposable
             _config.FloatBallSize = ballSize;
         ImGui.PopItemWidth();
         ImGui.TextColored(SubText, "也可以悬停悬浮球滚轮调整");
+
+        ImGui.Spacing();
+        if (ImGui.Button("重看新手引导", new Vector2(110 * U, 26 * U)))
+            _plugin.RestartGuide();
     }
 
     private void DrawSendSettings()
