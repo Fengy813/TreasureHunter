@@ -50,8 +50,8 @@ public class TreasureData
 
     #region 耗时计时（手动开始/暂停）
     private TimeSpan _accum = TimeSpan.Zero;
-    private DateTime? _runStart = DateTime.Now;
-    public bool TimerRunning { get; private set; } = true;
+    private DateTime? _runStart;
+    public bool TimerRunning { get; private set; }
 
     public void ToggleTimer()
     {
@@ -186,8 +186,8 @@ public class TreasureData
         Events.Clear();
         StartTime = DateTime.Now;
         _accum = TimeSpan.Zero;
-        _runStart = DateTime.Now;
-        TimerRunning = true;
+        _runStart = null;
+        TimerRunning = false;
     }
 
     /// <summary>地图数 / 各层地图数</summary>

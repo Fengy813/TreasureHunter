@@ -698,6 +698,10 @@ public class MainWindow : Window, IDisposable
             if (UiUtil.Button("导出待传JSON", U)) _plugin.ExportSiteQueue();
             ImGui.SameLine();
             if (UiUtil.Button("清空队列", U)) _plugin.ClearSiteQueue();
+            ImGui.Spacing();
+            if (UiUtil.Button("打开观测站网站", U)) _plugin.OpenObservatory();
+            ImGui.SameLine();
+            if (UiUtil.Button("打开导出目录", U)) _plugin.OpenExportFolder();
         });
 
         DrawCard("下底统计", () =>

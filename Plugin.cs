@@ -42,6 +42,7 @@ public sealed class Plugin : IDalamudPlugin
 
     private static readonly Random _diceRng = new();
     private readonly ConcurrentQueue<string> _partyFallback = new();
+    private readonly ConcurrentQueue<string> _nativeQueue = new();
     private readonly IObjectTable _objectTable;
     private readonly ITargetManager _targetManager;
     private DateTime _lastRec = DateTime.MinValue;
@@ -474,11 +475,39 @@ public sealed class Plugin : IDalamudPlugin
     /// <summary>发送小队消息：邮差优先，失败回退默语+剪贴板</summary>
     public void SendParty(string text)
     {
-        // 异步发送，避免 HTTP/IPC 阻塞 UI 造成卡顿
-        Task.Run(() =>
+        switch (_config.SendBackend)
         {
-            if (!_bridge.TrySend("/p " + text)) _partyFallback.Enqueue(text);
-        });
+            case 1:
+                _nativeQueue.Enqueue(text); // 主线程原生发送
+                break;
+            case 2:
+                _partyFallback.Enqueue(text);
+                break;
+            default:
+                // 异步发送，避免 HTTP/IPC 阻塞 UI 造成卡顿
+                Task.Run(() =>
+                {
+                    if (!_bridge.TrySend("/p " + text)) _partyFallback.Enqueue(text);
+                });
+                break;
+        }
+    }
+
+    /// <summary>主线程排空原生发送队列（不依赖邮差）</summary>
+    private void DrainNativeQueue()
+    {
+        while (_nativeQueue.TryDequeue(out var t))
+            if (!NativeChat.TrySendNative("/p " + t)) _partyFallback.Enqueue(t);
+    }
+
+    /// <summary>浏览器打开宝库观测站</summary>
+    public void OpenObservatory()
+    {
+        try
+        {
+            Process.Start(new ProcessStartInfo("https://heikadi.top/FF14ds/WBKJ/deep/index.php") { UseShellExecute = true });
+        }
+        catch (Exception ex) { _chatGui.Print($"[挖宝会计] 打开观测站失败: {ex.Message}"); }
     }
 
     /// <summary>主线程排空回退队列（默语+剪贴板）</summary>
@@ -552,11 +581,7 @@ public sealed class Plugin : IDalamudPlugin
             {
                 // 异步逐行 /p，失败整份回退剪贴板（不阻塞 UI）
                 _chatGui.Print("[挖宝会计] 报表发送中…");
-                Task.Run(() =>
-                {
-                    foreach (var line in lines)
-                        if (!_bridge.TrySend("/p " + line)) { _partyFallback.Enqueue(text); return; }
-                });
+                foreach (var line in lines) SendParty(line);
             }
             else
             {
@@ -712,6 +737,7 @@ public sealed class Plugin : IDalamudPlugin
     private void DrawUI()
     {
         _data.TrimEvents();
+        DrainNativeQueue();
         DrainPartyFallback();
         RecordDuty();
         if (_config.PersistSession && (DateTime.Now - _lastSessionSave).TotalSeconds > 15) SaveSession();

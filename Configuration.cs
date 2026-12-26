@@ -62,6 +62,9 @@ public class Configuration
 
     /// <summary>贡献者昵称（随任务上报，便于站点隔离溯源）</summary>
     public string SiteContributor { get; set; } = "";
+
+    /// <summary>发送后端：0鲶鱼精邮差 1内置原生(实验) 2仅剪贴板</summary>
+    public int SendBackend { get; set; } = 0;
     #endregion
 
     #region 提醒自定义（语句+频道：0默语 1小队）

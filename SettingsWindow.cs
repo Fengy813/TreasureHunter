@@ -641,6 +641,13 @@ public class SettingsWindow : Window, IDisposable
 
     private void DrawSendSettings()
     {
+        string[] backends = { "鲶鱼精邮差", "内置原生(实验)", "仅剪贴板" };
+        int sb = Math.Clamp(_config.SendBackend, 0, 2);
+        ImGui.PushItemWidth(160 * U);
+        if (ImGui.Combo("发送后端##backend", ref sb, backends, backends.Length)) _config.SendBackend = sb;
+        ImGui.PopItemWidth();
+        ImGui.TextColored(SubText, "内置原生=游戏Shell命令直发小队，不装邮差也能自动输出；异常自动回退剪贴板");
+        ImGui.Spacing();
         ImGui.TextColored(TextColor, "发送方式（鲶鱼精邮差）");
         ImGui.Spacing();
 
