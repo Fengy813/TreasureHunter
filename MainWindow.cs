@@ -100,9 +100,9 @@ public class MainWindow : Window, IDisposable
 
     private void ApplyTheme()
     {
-        if (_appliedTheme == _config.Theme) return;
         _appliedTheme = _config.Theme;
         var t = ThemePalette.Get(_config.Theme);
+        t.ApplyOverrides(_config.TextColors);
         BgColor = t.WindowBg; CardBg = t.CardBg; CardBorder = t.CardBorder;
         Sakura = t.Accent; Lavender = t.Accent2; Mint = t.Good; Butter = t.Warn; Sky = t.Info;
         Plum = t.BannerText; TextColor = t.Text; SubText = t.Sub; GoodGreen = t.Good; BadRed = t.Bad;

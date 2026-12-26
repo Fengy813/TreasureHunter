@@ -112,6 +112,9 @@ public class Configuration
     /// <summary>运行时市价缓存（万G），不持久化</summary>
     [JsonIgnore]
     public Dictionary<string, double> LivePrices { get; set; } = new();
+
+    /// <summary>文字颜色分级自定义（key: accent/text/sub/good/bad/info/warn/banner；RGBA 0-1；缺省=主题色）</summary>
+    public Dictionary<string, float[]> TextColors { get; set; } = new();
     #endregion
 
     #region 物品表（按地图版本分组）

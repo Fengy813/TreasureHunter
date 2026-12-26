@@ -70,9 +70,9 @@ public class SettingsWindow : Window, IDisposable
 
     private void ApplyTheme()
     {
-        if (_appliedTheme == _config.Theme) return;
         _appliedTheme = _config.Theme;
         var t = ThemePalette.Get(_config.Theme);
+        t.ApplyOverrides(_config.TextColors);
         BgColor = t.WindowBg; CardBg = t.CardBg;
         Sakura = t.Accent; Lavender = t.Accent2; Mint = t.Good; Sky = t.Info;
         TextColor = t.Text; SubText = t.Sub; GoodGreen = t.Good; BadRed = t.Bad;
@@ -197,6 +197,26 @@ public class SettingsWindow : Window, IDisposable
         ImGui.PopItemWidth();
         ImGui.TextColored(SubText, "主题仅改变配色，不影响字体/分辨率/字号等布局");
         ImGui.Spacing();
+        if (ImGui.CollapsingHeader("文字颜色分级自定义"))
+        {
+            ImGui.Indent(8 * U);
+            var levels = new (string key, string label)[]
+            {
+                ("accent", "标题/强调"), ("text", "正文"), ("sub", "次级文字"),
+                ("good", "盈利"), ("bad", "亏损"), ("info", "信息"),
+                ("warn", "警示"), ("banner", "横幅文字"),
+            };
+            foreach (var (key, label) in levels)
+            {
+                var cur = LevelColor(key);
+                if (ImGui.ColorEdit4($"{label}##{key}", ref cur, ImGuiColorEditFlags.NoAlpha))
+                    _config.TextColors[key] = new[] { cur.X, cur.Y, cur.Z, cur.W };
+            }
+            if (ImGui.SmallButton("恢复主题默认"))
+                _config.TextColors.Clear();
+            ImGui.Unindent(8 * U);
+        }
+        ImGui.Spacing();
         ImGui.Separator();
         ImGui.Spacing();
 
@@ -286,6 +306,26 @@ public class SettingsWindow : Window, IDisposable
     private string TierOf(string name) =>
         _config.ItemTiers.TryGetValue(name, out var t) ? t : "未分组";
 
+    /// <summary>分级文字颜色当前值（用户覆盖优先，否则主题色）</summary>
+    private Vector4 LevelColor(string key)
+    {
+        if (_config.TextColors.TryGetValue(key, out var a) && a != null && a.Length == 4)
+            return new Vector4(a[0], a[1], a[2], a[3]);
+        var p = ThemePalette.Get(_config.Theme);
+        return key switch
+        {
+            "accent" => p.Accent,
+            "text" => p.Text,
+            "sub" => p.Sub,
+            "good" => p.Good,
+            "bad" => p.Bad,
+            "info" => p.Info,
+            "warn" => p.Warn,
+            "banner" => p.BannerText,
+            _ => p.Text,
+        };
+    }
+
     private void DrawItemPriceSettings()
     {
         ImGui.TextColored(Sakura, "物品价格管理（按地图版本分组·可折叠）");
@@ -311,7 +351,7 @@ public class SettingsWindow : Window, IDisposable
             : _prices.Status + (_prices.LastUpdate != default ? $"　{_prices.LastUpdate:HH:mm:ss}" : ""));
         ImGui.Spacing();
 
-        ImGui.BeginChild("ItemList", new Vector2(0, 260 * U), true);
+        ImGui.BeginChild("ItemList", new Vector2(0, 260 * U), true, ImGuiWindowFlags.HorizontalScrollbar);
         if (_config.ItemPrices.Count == 0)
             ImGui.TextColored(SubText, "暂无配置物品，请在下方添加");
 
@@ -325,41 +365,46 @@ public class SettingsWindow : Window, IDisposable
                 ImGui.Indent(8 * U);
                 foreach (var name in names)
                 {
+                    // 第一行：物品名 + 市价（按内容宽度自动间距）
                     ImGui.TextColored(TextColor, name);
-                    // 市场价（自动估价）与手动单价分开显示
-                    ImGui.SameLine(140 * U);
+                    float x1 = ImGui.CalcTextSize(name).X + 16 * U;
+                    ImGui.SameLine(x1);
                     ImGui.TextColored(SubText, "市价:");
-                    ImGui.SameLine(180 * U);
+                    ImGui.SameLine(x1 + ImGui.CalcTextSize("市价:").X + 6 * U);
                     ImGui.TextColored(Sky, _prices.TryGetPrice(name, out var wan) ? $"{wan:N1}万" : "—");
-                    ImGui.SameLine(240 * U);
-                    ImGui.TextColored(SubText, "手动:");
-                    ImGui.SameLine(280 * U);
+
+                    // 第二行：手动单价 / 加工资 / 锁定 / 版本 / 删除（等比自动间距）
+                    ImGui.Indent(16 * U);
+                    ImGui.TextColored(SubText, "手动");
+                    ImGui.SameLine(0, 6 * U);
                     double manual = _config.ItemPrices[name];
                     ImGui.PushItemWidth(70 * U);
                     if (ImGui.InputDouble($"##m_{name}", ref manual, 10, 100, "%.0f"))
                         _config.ItemPrices[name] = Math.Max(0, manual);
                     ImGui.PopItemWidth();
-                    ImGui.SameLine(360 * U);
-                    ImGui.TextColored(SubText, "加工资:");
-                    ImGui.SameLine(410 * U);
+                    ImGui.SameLine(0, 14 * U);
+                    ImGui.TextColored(SubText, "加工资");
+                    ImGui.SameLine(0, 6 * U);
                     double bonus = _config.ItemBonusWage.TryGetValue(name, out var b) ? b : 0;
                     ImGui.PushItemWidth(60 * U);
                     if (ImGui.InputDouble($"##b_{name}", ref bonus, 1, 10, "%.0f"))
                         _config.ItemBonusWage[name] = Math.Max(0, bonus);
                     ImGui.PopItemWidth();
-                    ImGui.SameLine(480 * U);
+                    ImGui.SameLine(0, 14 * U);
                     bool locked = _config.PriceLocked.TryGetValue(name, out var lk) && lk;
                     if (ImGui.Checkbox($"锁##{name}", ref locked))
                         _config.PriceLocked[name] = locked;
                     if (ImGui.IsItemHovered()) ImGui.SetTooltip("锁定后忽略自动估价，只用手动单价");
-                    ImGui.SameLine(520 * U);
+                    ImGui.SameLine(0, 14 * U);
                     int ti = Array.IndexOf(TierKeys, TierOf(name));
                     ImGui.PushItemWidth(70 * U);
                     if (ImGui.Combo($"##t_{name}", ref ti, TierKeys, TierKeys.Length))
                         _config.ItemTiers[name] = TierKeys[Math.Clamp(ti, 0, TierKeys.Length - 1)];
                     ImGui.PopItemWidth();
-                    ImGui.SameLine(600 * U);
+                    ImGui.SameLine(0, 14 * U);
                     if (ImGui.SmallButton($"删##{name}")) toRemove.Add(name);
+                    ImGui.Unindent(16 * U);
+                    ImGui.Spacing();
                 }
                 ImGui.Unindent(8 * U);
             }
@@ -371,6 +416,8 @@ public class SettingsWindow : Window, IDisposable
             _config.ItemTiers.Remove(name);
             _config.PriceLocked.Remove(name);
         }
+        // 横向滚动内容宽度
+        ImGui.Dummy(new Vector2(760 * U, 1));
         ImGui.EndChild();
 
         ImGui.Spacing();
