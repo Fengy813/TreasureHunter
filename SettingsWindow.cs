@@ -29,6 +29,7 @@ public class SettingsWindow : Window, IDisposable
 
     // 主题色（每帧按配置刷新）
     private Vector4 BgColor, CardBg, Sakura, Lavender, Mint, Sky, TextColor, SubText, GoodGreen, BadRed;
+    private Vector4 CardBorder;
     private Vector4 Btn, BtnHover, BtnActive, FrameBg, FrameHover, Tab, TabHover, TabActive;
     private float WR, FR, CR, TR, FontMul;
     private Vector2 SpacingV;
@@ -74,6 +75,7 @@ public class SettingsWindow : Window, IDisposable
         var t = ThemePalette.Get(_config.Theme);
         t.ApplyOverrides(_config.TextColors);
         BgColor = t.WindowBg; CardBg = t.CardBg;
+        CardBorder = t.CardBorder;
         Sakura = t.Accent; Lavender = t.Accent2; Mint = t.Good; Sky = t.Info;
         TextColor = t.Text; SubText = t.Sub; GoodGreen = t.Good; BadRed = t.Bad;
         Btn = t.Button; BtnHover = t.ButtonHover; BtnActive = t.ButtonActive;
@@ -177,10 +179,12 @@ public class SettingsWindow : Window, IDisposable
         ImGui.PushStyleVar(ImGuiStyleVar.ChildRounding, CR);
         ImGui.PushStyleVar(ImGuiStyleVar.TabRounding, TR);
         ImGui.PushStyleVar(ImGuiStyleVar.ItemSpacing, SpacingV);
+        UiUtil.PushChrome(BgColor, CardBorder, Sakura, Lavender, TextColor, SubText);
     }
 
     private void PopStyle()
     {
+        UiUtil.PopChrome();
         ImGui.PopStyleVar(5);
         ImGui.PopStyleColor(11);
     }
@@ -549,6 +553,33 @@ public class SettingsWindow : Window, IDisposable
 
         v = _config.DutyEndEcho;
         if (ImGui.Checkbox("出洞计图默语显示", ref v)) _config.DutyEndEcho = v;
+
+        ImGui.Indent(8 * U);
+        string[] chans = { "默语", "小队" };
+        int rc = _config.RollChannel;
+        ImGui.PushItemWidth(90 * U);
+        if (ImGui.Combo("频道##roll", ref rc, chans, chans.Length)) _config.RollChannel = rc;
+        ImGui.PopItemWidth();
+        string rt = _config.RollText;
+        if (UiUtil.InputText("语句##roll", ref rt, 120, 160 * U, U)) _config.RollText = rt;
+
+        int dc = _config.DoorGlowChannel;
+        ImGui.PushItemWidth(90 * U);
+        if (ImGui.Combo("频道##glow", ref dc, chans, chans.Length)) _config.DoorGlowChannel = dc;
+        ImGui.PopItemWidth();
+        string dt = _config.DoorGlowText;
+        if (UiUtil.InputText("语句##glow({door})", ref dt, 120, 160 * U, U)) _config.DoorGlowText = dt;
+
+        int ec = _config.DutyEndChannel;
+        ImGui.PushItemWidth(90 * U);
+        if (ImGui.Combo("频道##end", ref ec, chans, chans.Length)) _config.DutyEndChannel = ec;
+        ImGui.PopItemWidth();
+        string et = _config.DutyEndText;
+        if (UiUtil.InputText("语句##end({maps}{green}{portals}{bottoms})", ref et, 160, 200 * U, U)) _config.DutyEndText = et;
+        ImGui.Unindent(8 * U);
+
+        bool ps = _config.PersistSession;
+        if (ImGui.Checkbox("掉线保护（本地会话存档，重启/掉线不丢数据）", ref ps)) _config.PersistSession = ps;
 
         ImGui.Spacing();
         ImGui.Separator();

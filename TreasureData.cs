@@ -387,6 +387,49 @@ public class TreasureData
             RouteSummary = string.Join("　", routes)
         };
     }
+
+    #region 会话存档（掉线保护）
+    [Serializable]
+    public class SessionState
+    {
+        public int MapNum, GreenMapNum, PortalNum, BottomNum, TempleNum;
+        public double Gil, WorkMoney, TeleportCost, MapPurchaseCost;
+        public int OnionSuccess, OnionFail, TuanSuccess, TuanFail, ElephantSuccess, ElephantFail;
+        public Dictionary<string, int> Items = new();
+        public Dictionary<string, TierStats> Tiers = new();
+        public Dictionary<string, int> Floors = new();
+        public double AccumSeconds;
+        public bool TimerRunning;
+        public DateTime SavedAt;
+        public string RecruitmentText = "";
+    }
+
+    public SessionState ExportState() => new()
+    {
+        MapNum = MapNum, GreenMapNum = GreenMapNum, PortalNum = PortalNum, BottomNum = BottomNum, TempleNum = TempleNum,
+        Gil = Gil, WorkMoney = WorkMoney, TeleportCost = TeleportCost, MapPurchaseCost = MapPurchaseCost,
+        OnionSuccess = OnionSuccess, OnionFail = OnionFail, TuanSuccess = TuanSuccess, TuanFail = TuanFail,
+        ElephantSuccess = ElephantSuccess, ElephantFail = ElephantFail,
+        Items = Items, Tiers = Tiers, Floors = Floors,
+        AccumSeconds = (_accum + (TimerRunning && _runStart.HasValue ? DateTime.Now - _runStart.Value : TimeSpan.Zero)).TotalSeconds,
+        TimerRunning = TimerRunning,
+        SavedAt = DateTime.Now,
+        RecruitmentText = RecruitmentText,
+    };
+
+    public void ImportState(SessionState s)
+    {
+        MapNum = s.MapNum; GreenMapNum = s.GreenMapNum; PortalNum = s.PortalNum; BottomNum = s.BottomNum; TempleNum = s.TempleNum;
+        Gil = s.Gil; WorkMoney = s.WorkMoney; TeleportCost = s.TeleportCost; MapPurchaseCost = s.MapPurchaseCost;
+        OnionSuccess = s.OnionSuccess; OnionFail = s.OnionFail; TuanSuccess = s.TuanSuccess; TuanFail = s.TuanFail;
+        ElephantSuccess = s.ElephantSuccess; ElephantFail = s.ElephantFail;
+        Items = s.Items ?? new(); Tiers = s.Tiers ?? new(); Floors = s.Floors ?? new();
+        _accum = TimeSpan.FromSeconds(s.AccumSeconds);
+        TimerRunning = s.TimerRunning;
+        _runStart = s.TimerRunning ? DateTime.Now : null;
+        RecruitmentText = s.RecruitmentText ?? "";
+    }
+    #endregion
 }
 
 /// <summary>单层统计</summary>

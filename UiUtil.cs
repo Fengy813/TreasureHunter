@@ -58,4 +58,29 @@ public static class UiUtil
         if (minW > 0) sz.X = Math.Max(sz.X, minW * u);
         return ImGui.Button(label, sz);
     }
+
+    /// <summary>推入完整 chrome 配色（脱离卫月全局样式影响）</summary>
+    public static void PushChrome(Vector4 bg, Vector4 border, Vector4 accent, Vector4 accent2, Vector4 text, Vector4 sub)
+    {
+        ImGui.PushStyleColor(ImGuiCol.TitleBg, bg);
+        ImGui.PushStyleColor(ImGuiCol.TitleBgCollapsed, bg);
+        ImGui.PushStyleColor(ImGuiCol.ScrollbarBg, bg);
+        ImGui.PushStyleColor(ImGuiCol.ScrollbarGrab, new Vector4(accent2.X, accent2.Y, accent2.Z, 0.5f));
+        ImGui.PushStyleColor(ImGuiCol.ScrollbarGrabHovered, new Vector4(accent2.X, accent2.Y, accent2.Z, 0.7f));
+        ImGui.PushStyleColor(ImGuiCol.ScrollbarGrabActive, accent2);
+        ImGui.PushStyleColor(ImGuiCol.Separator, border);
+        ImGui.PushStyleColor(ImGuiCol.SeparatorHovered, new Vector4(accent.X, accent.Y, accent.Z, 0.6f));
+        ImGui.PushStyleColor(ImGuiCol.SeparatorActive, accent);
+        ImGui.PushStyleColor(ImGuiCol.Text, text);
+        ImGui.PushStyleColor(ImGuiCol.TextDisabled, sub);
+        ImGui.PushStyleColor(ImGuiCol.TextSelectedBg, new Vector4(accent.X, accent.Y, accent.Z, 0.35f));
+        ImGui.PushStyleColor(ImGuiCol.ModalWindowDimBg, new Vector4(0, 0, 0, 0.5f));
+        ImGui.PushStyleColor(ImGuiCol.ResizeGrip, new Vector4(accent2.X, accent2.Y, accent2.Z, 0.3f));
+        ImGui.PushStyleColor(ImGuiCol.ResizeGripHovered, new Vector4(accent2.X, accent2.Y, accent2.Z, 0.6f));
+        ImGui.PushStyleColor(ImGuiCol.ResizeGripActive, accent2);
+        ImGui.PushStyleColor(ImGuiCol.SliderGrab, accent);
+        ImGui.PushStyleColor(ImGuiCol.SliderGrabActive, accent2);
+    }
+
+    public static void PopChrome() => ImGui.PopStyleColor(18);
 }

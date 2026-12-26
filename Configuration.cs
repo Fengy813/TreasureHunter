@@ -45,6 +45,19 @@ public class Configuration
     /// <summary>购买地图自动记录（仅wiki白名单地图，金额取市价或手动 map 单价）</summary>
     public bool MapAutoRecord { get; set; } = false;
 
+    /// <summary>掉线保护：本地会话存档</summary>
+    public bool PersistSession { get; set; } = true;
+    #endregion
+
+    #region 提醒自定义（语句+频道：0默语 1小队）
+    public int RollChannel { get; set; } = 0;
+    public string RollText { get; set; } = "roll一下点/捡皮袋/宝箱!";
+
+    public int DoorGlowChannel { get; set; } = 0;
+    public string DoorGlowText { get; set; } = "{door}{door}{door}！！";
+
+    public int DutyEndChannel { get; set; } = 0;
+    public string DutyEndText { get; set; } = "完成地图数: {maps}　绿图: {green}　洞: {portals}　底: {bottoms}";
     #endregion
 
     #region 报表包含项（统计类）

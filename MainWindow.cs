@@ -318,10 +318,12 @@ public class MainWindow : Window, IDisposable
         ImGui.PushStyleVar(ImGuiStyleVar.ChildRounding, CR);
         ImGui.PushStyleVar(ImGuiStyleVar.TabRounding, TR);
         ImGui.PushStyleVar(ImGuiStyleVar.ItemSpacing, SpacingV);
+        UiUtil.PushChrome(BgColor, CardBorder, Sakura, Lavender, TextColor, SubText);
     }
 
     private void PopStyle()
     {
+        UiUtil.PopChrome();
         ImGui.PopStyleVar(5);
         ImGui.PopStyleColor(17);
     }

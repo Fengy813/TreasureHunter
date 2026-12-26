@@ -92,6 +92,7 @@ public sealed class Plugin : IDalamudPlugin
 
         // 初始化数据
         _data = new TreasureData();
+        LoadSession();
 
         // 初始化窗口系统
         _windowSystem = new WindowSystem("TreasureHunter");
@@ -123,9 +124,13 @@ public sealed class Plugin : IDalamudPlugin
         _logParser.ResetDone += () => _chatGui.Print("[挖宝会计] 已重置");
         _logParser.ResetRequested += RequestReset;
         _logParser.DiceRequested += n => RollDiceAndSend(n);
-        _logParser.DutyEnd += summary => _chatGui.Print($"[挖宝会计] {summary}");
-        _logParser.DoorGlow += door => _chatGui.Print($"[挖宝会计] {door}{door}{door}！！");
-        _logParser.RollReminder += () => _chatGui.Print("[挖宝会计] roll一下点/捡皮袋/宝箱!");
+        _logParser.DutyEnd += summary => SendReminder(_config.DutyEndChannel,
+            _config.DutyEndText.Replace("{maps}", _data.MapNum.ToString())
+                .Replace("{green}", _data.GreenMapNum.ToString())
+                .Replace("{portals}", _data.PortalNum.ToString())
+                .Replace("{bottoms}", _data.BottomNum.ToString()));
+        _logParser.DoorGlow += door => SendReminder(_config.DoorGlowChannel, _config.DoorGlowText.Replace("{door}", door));
+        _logParser.RollReminder += () => SendReminder(_config.RollChannel, _config.RollText);
         _logParser.Query += SendReport;
 
         // 注册命令
@@ -371,6 +376,40 @@ public sealed class Plugin : IDalamudPlugin
         _chatGui.Print("[挖宝会计] 邮差不可用，已复制剪贴板可粘贴到小队");
     }
 
+    /// <summary>提醒发送：0默语 1小队</summary>
+    public void SendReminder(int channel, string text)
+    {
+        if (channel == 1) SendParty(text);
+        else _chatGui.Print($"[挖宝会计] {text}");
+    }
+
+    #region 会话存档（掉线保护）
+    private DateTime _lastSessionSave = DateTime.MinValue;
+
+    private string SessionPath => Path.Combine(_pluginInterface.ConfigDirectory.FullName, "session.json");
+
+    private void SaveSession()
+    {
+        try
+        {
+            File.WriteAllText(SessionPath, JsonConvert.SerializeObject(_data.ExportState()));
+            _lastSessionSave = DateTime.Now;
+        }
+        catch (Exception ex) { _log.Debug($"会话存档失败: {ex.Message}"); }
+    }
+
+    private void LoadSession()
+    {
+        try
+        {
+            if (!_config.PersistSession || !File.Exists(SessionPath)) return;
+            var s = JsonConvert.DeserializeObject<TreasureData.SessionState>(File.ReadAllText(SessionPath));
+            if (s != null) _data.ImportState(s);
+        }
+        catch (Exception ex) { _log.Debug($"会话读档失败: {ex.Message}"); }
+    }
+    #endregion
+
     /// <summary>掷选门骰子并发送小队</summary>
     public string RollDiceAndSend(int choices)
     {
@@ -568,6 +607,7 @@ public sealed class Plugin : IDalamudPlugin
     private void DrawUI()
     {
         _data.TrimEvents();
+        if (_config.PersistSession && (DateTime.Now - _lastSessionSave).TotalSeconds > 15) SaveSession();
         _windowSystem.Draw();
     }
 
@@ -577,6 +617,7 @@ public sealed class Plugin : IDalamudPlugin
 
     public void Dispose()
     {
+        if (_config.PersistSession) SaveSession();
         _logParser?.Dispose();
         _commandManager.RemoveHandler(CommandName);
         _commandManager.RemoveHandler(ShortCommandName);
