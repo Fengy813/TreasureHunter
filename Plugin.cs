@@ -107,7 +107,7 @@ public sealed class Plugin : IDalamudPlugin
         {
             // 点击悬浮球 → 展开主面板，隐藏悬浮球
             ExpandFromBall();
-        }, _ballTexture, textureProvider);
+        }, _ballTexture, textureProvider, n => RollDiceAndSend(n));
 
         _windowSystem.AddWindow(_mainWindow);
         _windowSystem.AddWindow(_settingsWindow);
@@ -430,7 +430,7 @@ public sealed class Plugin : IDalamudPlugin
     {
         var r = choices == 3 ? new[] { "左", "中", "右" }[_diceRng.Next(3)] : new[] { "左", "右" }[_diceRng.Next(2)];
         _chatGui.Print($"[挖宝会计] 选门骰子({choices}选1): {r}");
-        SendParty($"选门骰子({choices}选1): {r}");
+        if (_config.DiceSendParty) SendParty($"选门骰子({choices}选1): {r}");
         return r;
     }
 

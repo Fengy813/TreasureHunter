@@ -123,7 +123,7 @@ public class SettingsWindow : Window, IDisposable
     {
         ImGui.SetWindowFontScale(FontEff);
 
-        ImGui.TextColored(Sakura, "挖宝会计 · 设置");
+        ImGui.TextColored(TextColor, "挖宝会计 · 设置");
         ImGui.Spacing();
 
         if (ImGui.BeginTabBar("SettingsTabs"))
@@ -188,8 +188,8 @@ public class SettingsWindow : Window, IDisposable
 
     private void DrawAppearanceSettings()
     {
-        ImGui.TextColored(Sakura, "主题");
-        string[] themes = { "碧蓝档案", "终末地" };
+        ImGui.TextColored(TextColor, "主题");
+        string[] themes = { "主题1", "主题2" };
         int theme = Math.Clamp(_config.Theme, 0, 1);
         ImGui.PushItemWidth(200 * U);
         if (ImGui.Combo("##Theme", ref theme, themes, themes.Length))
@@ -220,7 +220,7 @@ public class SettingsWindow : Window, IDisposable
         ImGui.Separator();
         ImGui.Spacing();
 
-        ImGui.TextColored(Sakura, "自定义头像");
+        ImGui.TextColored(TextColor, "自定义头像");
         UiUtil.InputText("##AvatarPath", ref _avatarInput, 260, 160 * U, U);
         ImGui.SameLine();
         if (ImGui.Button("选择文件", new Vector2(80 * U, 24 * U)))
@@ -262,7 +262,7 @@ public class SettingsWindow : Window, IDisposable
         ImGui.Separator();
         ImGui.Spacing();
 
-        ImGui.TextColored(Sakura, "分辨率适配");
+        ImGui.TextColored(TextColor, "分辨率适配");
         bool autoUi = _config.AutoUiScale;
         if (ImGui.Checkbox("自动适配分辨率（按屏幕高度缩放整体布局）", ref autoUi))
             _config.AutoUiScale = autoUi;
@@ -326,7 +326,7 @@ public class SettingsWindow : Window, IDisposable
 
     private void DrawItemPriceSettings()
     {
-        ImGui.TextColored(Sakura, "物品价格管理（按地图版本分组·可折叠）");
+        ImGui.TextColored(TextColor, "物品价格管理（按地图版本分组·可折叠）");
         ImGui.Spacing();
 
         bool autoPrice = _config.AutoPriceEnabled;
@@ -367,7 +367,7 @@ public class SettingsWindow : Window, IDisposable
                     ImGui.SameLine(x1);
                     ImGui.TextColored(SubText, "市价:");
                     ImGui.SameLine(x1 + ImGui.CalcTextSize("市价:").X + 6 * U);
-                    ImGui.TextColored(Sky, _prices.TryGetPrice(name, out var wan) ? $"{wan:N1}万" : "—");
+                    ImGui.TextColored(TextColor, _prices.TryGetPrice(name, out var wan) ? $"{wan:N1}万" : "—");
 
                     // 第二行：手动单价 / 加工资 / 锁定 / 版本 / 删除（等比自动间距）
                     ImGui.Indent(16 * U);
@@ -420,7 +420,7 @@ public class SettingsWindow : Window, IDisposable
         ImGui.Spacing();
         ImGui.Separator();
         ImGui.Spacing();
-        ImGui.TextColored(Sky, "添加新物品");
+        ImGui.TextColored(TextColor, "添加新物品");
         ImGui.Spacing();
 
         ImGui.TextColored(TextColor, "物品名称:");
@@ -464,7 +464,7 @@ public class SettingsWindow : Window, IDisposable
 
     private void DrawWageSettings()
     {
-        ImGui.TextColored(Sakura, "工资计算模块");
+        ImGui.TextColored(TextColor, "工资计算模块");
         ImGui.Spacing();
 
         bool enabled = _config.WageModuleEnabled;
@@ -496,7 +496,7 @@ public class SettingsWindow : Window, IDisposable
         ImGui.Spacing();
         ImGui.Separator();
         ImGui.Spacing();
-        ImGui.TextColored(Sky, "工资计算器");
+        ImGui.TextColored(TextColor, "工资计算器");
         ImGui.TextColored(SubText, "由「一车总图 + 每人总工资」反推每人每图工资:");
 
         int totalMaps = 50;
@@ -521,7 +521,7 @@ public class SettingsWindow : Window, IDisposable
         ImGui.Spacing();
         ImGui.Separator();
         ImGui.Spacing();
-        ImGui.TextColored(Lavender, "当前段预览");
+        ImGui.TextColored(TextColor, "当前段预览");
         double previewWage = _config.WorkerCount * _config.WagePerMapPerPerson * _plugin.DataMapNum * 10000;
         ImGui.TextColored(SubText, $"地图 {_plugin.DataMapNum} 张 → 推算工资 {previewWage:N0} G");
         ImGui.TextColored(SubText, "买图/传送消耗按实际记录计入（总览页支出记录）");
@@ -529,7 +529,7 @@ public class SettingsWindow : Window, IDisposable
 
     private void DrawModuleToggles()
     {
-        ImGui.TextColored(Sakura, "功能模块");
+        ImGui.TextColored(TextColor, "功能模块");
         ImGui.Spacing();
 
         bool v;
@@ -580,7 +580,7 @@ public class SettingsWindow : Window, IDisposable
         ImGui.Spacing();
         ImGui.Separator();
         ImGui.Spacing();
-        ImGui.TextColored(Lavender, "报表包含项（统计类）");
+        ImGui.TextColored(TextColor, "报表包含项（统计类）");
 
         v = _config.ReportIncludeTemple;
         if (ImGui.Checkbox("包含神殿层数", ref v)) _config.ReportIncludeTemple = v;
@@ -626,7 +626,7 @@ public class SettingsWindow : Window, IDisposable
         ImGui.Spacing();
         ImGui.Separator();
         ImGui.Spacing();
-        ImGui.TextColored(Lavender, "悬浮球大小");
+        ImGui.TextColored(TextColor, "悬浮球大小");
         int ballSize = _config.FloatBallSize;
         ImGui.PushItemWidth(200 * U);
         if (ImGui.SliderInt("##BallSize", ref ballSize, 48, 160, "%d px"))
@@ -641,7 +641,7 @@ public class SettingsWindow : Window, IDisposable
 
     private void DrawSendSettings()
     {
-        ImGui.TextColored(Sakura, "发送方式（鲶鱼精邮差）");
+        ImGui.TextColored(TextColor, "发送方式（鲶鱼精邮差）");
         ImGui.Spacing();
 
         string[] modes = { "自动（IPC优先→HTTP→剪贴板）", "仅 IPC", "仅 HTTP", "仅剪贴板" };
@@ -665,7 +665,7 @@ public class SettingsWindow : Window, IDisposable
             _plugin.RefreshBridge();
 
         ImGui.Spacing();
-        ImGui.TextColored(Sky, $"状态: {_plugin.BridgeStatus}");
+        ImGui.TextColored(TextColor, $"状态: {_plugin.BridgeStatus}");
         ImGui.Spacing();
         ImGui.Separator();
         ImGui.Spacing();

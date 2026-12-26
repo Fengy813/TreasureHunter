@@ -276,7 +276,7 @@ public class MainWindow : Window, IDisposable
                     "③ 悬浮球：悬停看盈亏；单击展开、拖动移动、滚轮调大小、双击复位、靠边吸附；设置→外观可换头像（方形自动裁圆）。",
                     "④ 设置：三主题仅改配色；八级文字颜色自由调；物品两行排版+横向滚动；Universalis自动估值可锁定手动价；买图自动记录与结果预测在模块/预测页开关。",
                 };
-                ImGui.TextColored(Sakura, $"新手引导 {_guideStep + 1}/4");
+                ImGui.TextColored(TextColor, $"新手引导 {_guideStep + 1}/4");
                 ImGui.Spacing();
                 ImGui.PushTextWrapPos(360 * U);
                 ImGui.TextWrapped(steps[_guideStep]);
@@ -415,10 +415,10 @@ public class MainWindow : Window, IDisposable
             ImGui.SetColumnWidth(0, 190 * U);
 
             ImGui.TextColored(SubText, "系统金");
-            NumText(Butter, $"{_data.Gil:N0} G");
+            NumText(TextColor, $"{_data.Gil:N0} G");
             ImGui.Spacing();
             ImGui.TextColored(SubText, "工资(交易记录)");
-            NumText(Sky, $"{_data.WorkMoney:N0} G");
+            NumText(TextColor, $"{_data.WorkMoney:N0} G");
 
             ImGui.NextColumn();
 
@@ -454,7 +454,7 @@ public class MainWindow : Window, IDisposable
         {
             DrawCard("进行中", () =>
             {
-                ImGui.TextColored(Sakura, _data.CurrentDungeon);
+                ImGui.TextColored(TextColor, _data.CurrentDungeon);
                 if (_data.CurrentPortalFloors.Count > 0)
                 {
                     ImGui.TextColored(SubText, "本洞层数:");
@@ -536,7 +536,7 @@ public class MainWindow : Window, IDisposable
                 ImGui.Bullet();
                 ImGui.TextColored(TextColor, kv.Key);
                 ImGui.SameLine(220 * U);
-                ImGui.TextColored(Sakura, $"x{kv.Value}");
+                ImGui.TextColored(TextColor, $"x{kv.Value}");
             }
         });
 
@@ -589,7 +589,7 @@ public class MainWindow : Window, IDisposable
                         ImGui.Bullet();
                         ImGui.TextColored(TextColor, kv.Key);
                         ImGui.SameLine(220 * U);
-                        ImGui.TextColored(Sakura, $"x{kv.Value}");
+                        ImGui.TextColored(TextColor, $"x{kv.Value}");
                     }
                     ImGui.Unindent(8);
                 }
@@ -709,7 +709,7 @@ public class MainWindow : Window, IDisposable
                 if (s.Items.Count > 0)
                     ImGui.TextColored(SubText, string.Join("　", s.Items));
                 if (!string.IsNullOrEmpty(s.RouteSummary))
-                    ImGui.TextColored(Sky, s.RouteSummary);
+                    ImGui.TextColored(TextColor, s.RouteSummary);
             });
         }
     }
@@ -718,6 +718,9 @@ public class MainWindow : Window, IDisposable
     #region 骰子
     private void DrawDice()
     {
+        bool send = _config.DiceSendParty;
+        if (ImGui.Checkbox("掷骰结果发送至小队", ref send)) _config.DiceSendParty = send;
+        ImGui.Spacing();
         DrawCard("选门骰子", () =>
         {
             if (UiUtil.Button("左/右 二选一", U))
@@ -734,7 +737,7 @@ public class MainWindow : Window, IDisposable
                 while (_diceRolls.Count > 10) _diceRolls.RemoveAt(_diceRolls.Count - 1);
             }
             ImGui.Spacing();
-            ImGui.TextColored(Sakura, $"本次: {_diceResult ?? "—"}");
+            ImGui.TextColored(TextColor, $"本次: {_diceResult ?? "—"}");
             ImGui.TextColored(SubText, "最近: " + string.Join(" ", _diceRolls));
         });
     }
@@ -746,29 +749,33 @@ public class MainWindow : Window, IDisposable
         float btnW = (ImGui.GetContentRegionAvail().X - 24 * U) / 4f;
         float btnH = 30 * U;
 
-        ImGui.PushStyleColor(ImGuiCol.Button, Sky);
-        ImGui.PushStyleColor(ImGuiCol.ButtonHovered, Sky);
+        ImGui.PushStyleColor(ImGuiCol.Button, Sakura);
+        ImGui.PushStyleColor(ImGuiCol.ButtonHovered, Sakura);
+        ImGui.PushStyleColor(ImGuiCol.Text, TextColor);
         if (ImGui.Button("分段", new Vector2(btnW, btnH))) _plugin.SplitSession();
-        ImGui.PopStyleColor(2);
+        ImGui.PopStyleColor(3);
 
         ImGui.SameLine();
         ImGui.PushStyleColor(ImGuiCol.Button, Mint);
         ImGui.PushStyleColor(ImGuiCol.ButtonHovered, Mint);
+        ImGui.PushStyleColor(ImGuiCol.Text, new Vector4(1, 1, 1, 1));
         if (ImGui.Button("汇报", new Vector2(btnW, btnH))) _plugin.SendResult();
-        ImGui.PopStyleColor(2);
+        ImGui.PopStyleColor(3);
 
         ImGui.SameLine();
         ImGui.PushStyleColor(ImGuiCol.Button, BadRed);
         ImGui.PushStyleColor(ImGuiCol.ButtonHovered, BadRed);
+        ImGui.PushStyleColor(ImGuiCol.Text, new Vector4(1, 1, 1, 1));
         if (ImGui.Button("重置", new Vector2(btnW, btnH))) _plugin.ResetSession();
-        ImGui.PopStyleColor(2);
+        ImGui.PopStyleColor(3);
 
         ImGui.SameLine();
         ImGui.PushStyleColor(ImGuiCol.Button, Lavender);
         ImGui.PushStyleColor(ImGuiCol.ButtonHovered, Lavender);
+        ImGui.PushStyleColor(ImGuiCol.Text, new Vector4(1, 1, 1, 1));
         if (ImGui.Button("设置", new Vector2(btnW, btnH)))
             _plugin.ToggleSettings();
-        ImGui.PopStyleColor(2);
+        ImGui.PopStyleColor(3);
     }
     #endregion
 
@@ -782,18 +789,18 @@ public class MainWindow : Window, IDisposable
         var valueTs = ImGui.CalcTextSize(value);
         float spaceW = ImGui.CalcTextSize(" ").X;
         var size = new Vector2(labelTs.X + spaceW + valueTs.X + 16 * U, Math.Max(labelTs.Y, valueTs.Y) + 6 * U);
-        dl.AddRectFilled(pos, pos + size, ImGui.ColorConvertFloat4ToU32(new Vector4(color.X, color.Y, color.Z, 0.22f)), CR);
-        dl.AddRect(pos, pos + size, ImGui.ColorConvertFloat4ToU32(new Vector4(color.X, color.Y, color.Z, 0.6f)), CR);
-        dl.AddText(pos + new Vector2(8 * U, 3 * U), ImGui.ColorConvertFloat4ToU32(color), label);
+        dl.AddRectFilled(pos, pos + size, ImGui.ColorConvertFloat4ToU32(new Vector4(color.X, color.Y, color.Z, 0.16f)), CR);
+        dl.AddRect(pos, pos + size, ImGui.ColorConvertFloat4ToU32(new Vector4(color.X, color.Y, color.Z, 0.55f)), CR);
+        dl.AddText(pos + new Vector2(8 * U, 3 * U), ImGui.ColorConvertFloat4ToU32(TextColor), label);
         var vpos = pos + new Vector2(8 * U + labelTs.X + spaceW, 3 * U);
         if (MonoNumbers)
         {
             using (_ui.MonoFontHandle.Push())
-                dl.AddText(vpos, ImGui.ColorConvertFloat4ToU32(color), value);
+                dl.AddText(vpos, ImGui.ColorConvertFloat4ToU32(TextColor), value);
         }
         else
         {
-            dl.AddText(vpos, ImGui.ColorConvertFloat4ToU32(color), value);
+            dl.AddText(vpos, ImGui.ColorConvertFloat4ToU32(TextColor), value);
         }
         ImGui.Dummy(size);
     }
@@ -814,7 +821,7 @@ public class MainWindow : Window, IDisposable
             start + new Vector2(2 * U, 16 * U), start + new Vector2(-4 * U, 16 * U),
             ImGui.ColorConvertFloat4ToU32(Sakura));
         ImGui.Indent(10 * U);
-        ImGui.TextColored(Sakura, title);
+        ImGui.TextColored(TextColor, title);
         ImGui.Separator();
         ImGui.Spacing();
         drawContent();

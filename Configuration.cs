@@ -47,6 +47,9 @@ public class Configuration
 
     /// <summary>掉线保护：本地会话存档</summary>
     public bool PersistSession { get; set; } = true;
+
+    /// <summary>选门骰子结果是否发送至小队</summary>
+    public bool DiceSendParty { get; set; } = true;
     #endregion
 
     #region 提醒自定义（语句+频道：0默语 1小队）

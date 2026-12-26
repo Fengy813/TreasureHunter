@@ -27,8 +27,12 @@ public class FloatBallWindow : Window, IDisposable
     private bool _hovered;
     private bool _moved;
     private bool _dbl;
+    private bool _right;
+    private string? _ballDice;
+    private DateTime _ballDiceTime = DateTime.MinValue;
+    private readonly Func<int, string> _onDice;
 
-    public FloatBallWindow(TreasureData data, Configuration config, Action onClickExpand, ISharedImmediateTexture ballTexture, ITextureProvider tex)
+    public FloatBallWindow(TreasureData data, Configuration config, Action onClickExpand, ISharedImmediateTexture ballTexture, ITextureProvider tex, Func<int, string> onDice)
         : base("挖宝悬浮球 ##TreasureHunterBall",
                ImGuiWindowFlags.NoDecoration |
                ImGuiWindowFlags.NoScrollbar |
@@ -42,6 +46,7 @@ public class FloatBallWindow : Window, IDisposable
         _onClickExpand = onClickExpand;
         _ballTexture = ballTexture;
         _tex = tex;
+        _onDice = onDice;
 
         Position = new Vector2(400, 300);
         PositionCondition = ImGuiCond.FirstUseEver;
@@ -131,6 +136,14 @@ public class FloatBallWindow : Window, IDisposable
             Position = new Vector2(400, 300);
         }
 
+        // 次级彩蛋：右键掷二选一骰子，Ctrl+右键三选一
+        if (_hovered && ImGui.IsItemClicked(ImGuiMouseButton.Right))
+        {
+            _right = true;
+            _ballDice = _onDice(ImGui.GetIO().KeyCtrl ? 3 : 2);
+            _ballDiceTime = DateTime.Now;
+        }
+
         if (_hovered)
         {
             float wheel = ImGui.GetIO().MouseWheel;
@@ -147,17 +160,20 @@ public class FloatBallWindow : Window, IDisposable
         if (ImGui.IsItemDeactivated())
         {
             if (_moved) SnapToEdge();
-            else if (!_dbl)
+            else if (!_dbl && !_right)
                 _onClickExpand();
             _moved = false;
             _dbl = false;
+            _right = false;
         }
 
         if (_hovered)
         {
             ImGui.BeginTooltip();
             ImGui.Text($"盈亏: {(profit >= 0 ? "+" : "")}{profit:N0} G");
-            ImGui.TextColored(new Vector4(0.7f, 0.7f, 0.7f, 1f), "单击展开 / 拖动移动 / 滚轮调大小 / 双击复位");
+            if (_ballDice != null && (DateTime.Now - _ballDiceTime).TotalSeconds < 4)
+                ImGui.Text($"骰子: {_ballDice}");
+            ImGui.TextColored(new Vector4(0.7f, 0.7f, 0.7f, 1f), "单击展开 / 拖动 / 滚轮大小 / 双击复位 / 右键掷骰(Ctrl三选一)");
             ImGui.EndTooltip();
         }
     }
