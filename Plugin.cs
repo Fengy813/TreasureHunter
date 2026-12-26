@@ -185,7 +185,7 @@ public sealed class Plugin : IDalamudPlugin
                     config.PriceLocked = new Dictionary<string, bool>();
                     config.Version = 2;
                 }
-                if (config.Theme > 1) config.Theme = 0; // 旧主题迁移到碧蓝档案
+                if (config.Theme > 2) config.Theme = 0; // 旧主题迁移到主题1
                 return config;
             }
         }
@@ -642,7 +642,7 @@ public sealed class Plugin : IDalamudPlugin
                     s.WageCost.ToString("F0"), s.TeleportCost.ToString("F0"), s.MapPurchaseCost.ToString("F0"),
                     s.Revenue.ToString("F0"), s.Cost.ToString("F0"), s.Profit.ToString("F0"),
                     CsvField(string.Join(" / ", s.Items)),
-                    CsvField(s.RouteSummary)));
+                    CsvField(TreasureData.FormatRouteSummary(s.RouteSummary))));
             }
 
             var path = Path.Combine(ExportDir, $"挖宝会计_{DateTime.Now:yyyyMMdd_HHmmss}.csv");

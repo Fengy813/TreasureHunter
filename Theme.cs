@@ -25,7 +25,46 @@ public class ThemePalette
     public float FontMul = 1f;
     public bool MonoNumbers = false;
 
-    public static ThemePalette Get(int theme) => theme == 1 ? Endfield() : BlueArchive();
+    public static ThemePalette Get(int theme) => theme switch { 1 => Endfield(), 2 => Dark(), _ => BlueArchive() };
+
+    /// <summary>主题3：深色现代（炭黑底+青绿强调+柔和语义色）</summary>
+    private static ThemePalette Dark() => new()
+    {
+        WindowBg = new(0.078f, 0.086f, 0.102f, 0.97f),
+        CardBg = new(0.118f, 0.129f, 0.149f, 0.96f),
+        CardBorder = new(0.180f, 0.200f, 0.231f, 0.65f),
+        Accent = new(0.310f, 0.820f, 0.773f, 1f),
+        Accent2 = new(0.545f, 0.639f, 0.851f, 1f),
+        Good = new(0.42f, 0.78f, 0.55f, 1f),
+        Warn = new(0.95f, 0.76f, 0.35f, 1f),
+        Info = new(0.45f, 0.72f, 0.95f, 1f),
+        Bad = new(0.92f, 0.45f, 0.45f, 1f),
+        Text = new(0.902f, 0.910f, 0.922f, 1f),
+        Sub = new(0.604f, 0.663f, 0.702f, 1f),
+        BannerText = new(0.902f, 0.910f, 0.922f, 1f),
+        Button = new(0.16f, 0.18f, 0.21f, 1f),
+        ButtonHover = new(0.22f, 0.25f, 0.29f, 1f),
+        ButtonActive = new(0.28f, 0.32f, 0.37f, 1f),
+        FrameBg = new(0.14f, 0.15f, 0.18f, 1f),
+        FrameHover = new(0.19f, 0.21f, 0.25f, 1f),
+        TitleBg = new(0.10f, 0.11f, 0.13f, 1f),
+        Tab = new(0.13f, 0.14f, 0.17f, 1f),
+        TabHover = new(0.20f, 0.23f, 0.27f, 1f),
+        TabActive = new(0.22f, 0.28f, 0.32f, 1f),
+        Header = new(0.16f, 0.18f, 0.21f, 1f),
+        HeaderHover = new(0.22f, 0.25f, 0.29f, 1f),
+        HeaderActive = new(0.28f, 0.32f, 0.37f, 1f),
+        BannerA = new(0.10f, 0.12f, 0.15f, 1f),
+        BannerB = new(0.14f, 0.17f, 0.21f, 1f),
+        BannerStyle = 4,
+        WindowRounding = 8f,
+        FrameRounding = 6f,
+        ChildRounding = 6f,
+        TabRounding = 4f,
+        Spacing = new Vector2(8, 6),
+        FontMul = 1f,
+        MonoNumbers = true,
+    };
 
     /// <summary>碧蓝档案：天蓝操作面 + 白内容卡 + 藏青标题 + 黄少量强调</summary>
     private static ThemePalette BlueArchive() => new()

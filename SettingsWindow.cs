@@ -189,8 +189,8 @@ public class SettingsWindow : Window, IDisposable
     private void DrawAppearanceSettings()
     {
         ImGui.TextColored(TextColor, "主题");
-        string[] themes = { "主题1", "主题2" };
-        int theme = Math.Clamp(_config.Theme, 0, 1);
+        string[] themes = { "主题1", "主题2", "主题3" };
+        int theme = Math.Clamp(_config.Theme, 0, 2);
         ImGui.PushItemWidth(200 * U);
         if (ImGui.Combo("##Theme", ref theme, themes, themes.Length))
             _config.Theme = theme;

@@ -344,6 +344,20 @@ public class MainWindow : Window, IDisposable
             }
             dl.AddRect(pos, pos + new Vector2(w, h), ImGui.ColorConvertFloat4ToU32(CardBorder), 0f);
         }
+        else if (BannerStyle == 4)
+        {
+            // 深色现代：炭黑渐变 + 青绿侧条 + 底部细光
+            dl.AddRectFilledMultiColor(
+                pos, pos + new Vector2(w, h),
+                ImGui.ColorConvertFloat4ToU32(BannerA),
+                ImGui.ColorConvertFloat4ToU32(BannerB),
+                ImGui.ColorConvertFloat4ToU32(BannerB),
+                ImGui.ColorConvertFloat4ToU32(BannerA));
+            dl.AddRectFilled(pos, pos + new Vector2(3 * U, h), ImGui.ColorConvertFloat4ToU32(Sakura), WR);
+            dl.AddRectFilled(pos + new Vector2(0, h - 2 * U), pos + new Vector2(w, h),
+                ImGui.ColorConvertFloat4ToU32(new Vector4(Sakura.X, Sakura.Y, Sakura.Z, 0.35f)), WR);
+            dl.AddRect(pos, pos + new Vector2(w, h), ImGui.ColorConvertFloat4ToU32(CardBorder), WR);
+        }
         else if (BannerStyle == 2)
         {
             // 碧蓝档案：白底 + 天蓝斜切块 + 黄色下划线
@@ -627,17 +641,12 @@ public class MainWindow : Window, IDisposable
             {
                 if (kv.Value.DoorRuns.Count == 0) continue;
                 any = true;
-                foreach (var run in kv.Value.DoorRuns)
-                {
-                    var sp = run.Split(new[] { ' ' }, 2);
-                    ImGui.TextColored(TextColor, sp.Length == 2
-                        ? $"[{sp[0]}]{TreasureData.TierMapName(kv.Key)}: {sp[1]}"
-                        : $"[]{TreasureData.TierMapName(kv.Key)}: {run}");
-                }
+                for (int i = 0; i < kv.Value.DoorRuns.Count; i++)
+                    ImGui.TextColored(TextColor, TreasureData.FormatRun(kv.Value.DoorRuns[i], i + 1, TreasureData.TierMapName(kv.Key)));
             }
             if (!any) ImGui.TextColored(SubText, "暂无选门记录");
             if (_data.CurrentDoorPath.Count > 0)
-                ImGui.TextColored(Butter, $"进行中: {string.Concat(_data.CurrentDoorPath.Where(p => p != "X"))}");
+                ImGui.TextColored(Butter, $"进行中: {TreasureData.NormalizeRouteDigits(string.Concat(_data.CurrentDoorPath.Where(p => p != "X")))}");
         });
 
         DrawCard("本次副本记录（逐层）", () =>
@@ -766,7 +775,7 @@ public class MainWindow : Window, IDisposable
                 if (s.Items.Count > 0)
                     ImGui.TextColored(SubText, string.Join("　", s.Items));
                 if (!string.IsNullOrEmpty(s.RouteSummary))
-                    ImGui.TextColored(TextColor, s.RouteSummary);
+                    ImGui.TextColored(TextColor, TreasureData.FormatRouteSummary(s.RouteSummary));
             });
         }
     }

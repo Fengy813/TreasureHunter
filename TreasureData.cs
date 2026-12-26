@@ -311,6 +311,68 @@ public class TreasureData
         _ => tier,
     };
 
+    /// <summary>中文数字/分隔符归一为阿拉伯数字连写（兼容旧存档）</summary>
+    public static string NormalizeRouteDigits(string s)
+    {
+        var sb = new System.Text.StringBuilder();
+        foreach (var ch in s)
+        {
+            switch (ch)
+            {
+                case '一': sb.Append('1'); break;
+                case '二': sb.Append('2'); break;
+                case '三': sb.Append('3'); break;
+                case '四': sb.Append('4'); break;
+                case '五': sb.Append('5'); break;
+                case '六': sb.Append('6'); break;
+                case '七': sb.Append('7'); break;
+                case '八': sb.Append('8'); break;
+                case '九': sb.Append('9'); break;
+                case '十': sb.Append("10"); break;
+                case '-': case '－': break;
+                case '/': sb.Append(' '); break;
+                default: sb.Append(ch); break;
+            }
+        }
+        return sb.ToString();
+    }
+
+    /// <summary>单条路线显示：[序号 时间]地图: 数字连写</summary>
+    public static string FormatRun(string entry, int index, string mapName)
+    {
+        var sp = entry.Split(new[] { ' ' }, 2);
+        var time = sp.Length == 2 ? sp[0] : "";
+        var digits = NormalizeRouteDigits(sp.Length == 2 ? sp[1] : sp[0]).Replace(" ", "");
+        var bracket = string.IsNullOrEmpty(time) ? $"[{index:D2}]" : $"[{index:D2} {time}]";
+        return $"{bracket}{mapName}: {digits}";
+    }
+
+    /// <summary>快照路线串归一＋逐条加序号</summary>
+    public static string FormatRouteSummary(string s)
+    {
+        if (string.IsNullOrEmpty(s)) return s;
+        var parts = s.Split('　');
+        var outp = new List<string>();
+        for (int i = 0; i < parts.Length; i++)
+        {
+            var p = parts[i];
+            var cb = p.IndexOf(']');
+            if (p.StartsWith("[") && cb > 0)
+            {
+                var inner = p.Substring(1, cb - 1);
+                var rest = p.Substring(cb + 1);
+                var colon = rest.IndexOf(':');
+                var map = colon > 0 ? rest.Substring(0, colon) : "";
+                var body = colon > 0 ? rest.Substring(colon + 1) : rest;
+                var digits = NormalizeRouteDigits(body).Replace(" ", "");
+                var bracket = string.IsNullOrEmpty(inner) ? $"[{i + 1:D2}]" : $"[{i + 1:D2} {inner}]";
+                outp.Add($"{bracket}{map}: {digits}");
+            }
+            else outp.Add(NormalizeRouteDigits(p));
+        }
+        return string.Join("　", outp);
+    }
+
     /// <summary>当前任务逐层记录（含进行中层，供主界面阅读）</summary>
     public List<SiteLayer> SiteVisibleLayers
     {
