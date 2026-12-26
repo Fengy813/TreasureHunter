@@ -114,7 +114,7 @@ public sealed class Plugin : IDalamudPlugin
         _floatBall.IsOpen = !_config.MainWindowVisible;
 
         // 初始化日志解析器
-        _logParser = new LogParser(_chatGui, _config, _data);
+        _logParser = new LogParser(_chatGui, _config, _data, _prices);
 
         // 绑定日志解析事件（默语/提醒行为）
         _logParser.Echo += msg => _chatGui.Print($"[挖宝会计] {msg}");
@@ -155,7 +155,18 @@ public sealed class Plugin : IDalamudPlugin
             {
                 var json = File.ReadAllText(_configPath);
                 var config = JsonConvert.DeserializeObject<Configuration>(json);
-                return config ?? new Configuration();
+                if (config == null) return new Configuration();
+                if (config.Version < 2)
+                {
+                    // v2 迁移：物品表重置为新默认（按地图版本分组）
+                    var fresh = new Configuration();
+                    config.ItemPrices = fresh.ItemPrices;
+                    config.ItemBonusWage = fresh.ItemBonusWage;
+                    config.ItemTiers = fresh.ItemTiers;
+                    config.PriceLocked = new Dictionary<string, bool>();
+                    config.Version = 2;
+                }
+                return config;
             }
         }
         catch (Exception ex)

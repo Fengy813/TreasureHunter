@@ -3,8 +3,8 @@ using System.Numerics;
 namespace TreasureHunter;
 
 /// <summary>
-/// 主题调色板 - FF14 原生风格
-/// 统一分配背景、卡片、边框、字色、控件色、圆角、字距与字体倍率
+/// 主题调色板 - 原生 / 工业风 / 像素风 / 简约风
+/// 主题只改变配色；圆角/字距/字体倍率等布局参数全主题统一
 /// </summary>
 public class ThemePalette
 {
@@ -17,19 +17,23 @@ public class ThemePalette
     public Vector4 Header, HeaderHover, HeaderActive;
     public Vector4 BannerA, BannerB;
 
-    /// <summary>横幅样式：0=渐变(FF14原生) 1=平直+强调条(保留分支)</summary>
-    public int BannerStyle;
-    public float WindowRounding, FrameRounding, ChildRounding, TabRounding;
-    public Vector2 Spacing;
-    /// <summary>主题字体倍率</summary>
-    public float FontMul;
-    /// <summary>数字是否用等宽字体（工业感）</summary>
-    public bool MonoNumbers;
+    // 布局参数：全主题统一（主题仅配色）
+    public int BannerStyle = 0;
+    public float WindowRounding = 6f, FrameRounding = 4f, ChildRounding = 4f, TabRounding = 4f;
+    public Vector2 Spacing = new(8, 6);
+    public float FontMul = 1f;
+    public bool MonoNumbers = false;
 
-    public static ThemePalette Get(int theme) => Ffxiv();
+    public static ThemePalette Get(int theme) => theme switch
+    {
+        1 => Industrial(),
+        2 => Pixel(),
+        3 => Minimal(),
+        _ => Native(),
+    };
 
-    /// <summary>FF14 原生：深褐面板 + 金铜边框 + 羊皮纸字色 + 中等圆角</summary>
-    private static ThemePalette Ffxiv() => new()
+    /// <summary>原生（FF14 深褐金铜 + 羊皮纸字色）</summary>
+    private static ThemePalette Native() => new()
     {
         WindowBg = new(0.13f, 0.11f, 0.09f, 0.96f),
         CardBg = new(0.19f, 0.16f, 0.13f, 0.93f),
@@ -57,13 +61,98 @@ public class ThemePalette
         HeaderActive = new(0.40f, 0.34f, 0.26f, 1f),
         BannerA = new(0.35f, 0.29f, 0.20f, 1f),
         BannerB = new(0.16f, 0.13f, 0.10f, 1f),
-        BannerStyle = 0,
-        WindowRounding = 6f,
-        FrameRounding = 4f,
-        ChildRounding = 4f,
-        TabRounding = 4f,
-        Spacing = new Vector2(8, 6),
-        FontMul = 1.0f,
-        MonoNumbers = false,
+    };
+
+    /// <summary>工业风（钢灰 + 安全橙）</summary>
+    private static ThemePalette Industrial() => new()
+    {
+        WindowBg = new(0.13f, 0.14f, 0.15f, 0.96f),
+        CardBg = new(0.18f, 0.19f, 0.21f, 0.93f),
+        CardBorder = new(0.45f, 0.47f, 0.50f, 0.50f),
+        Accent = new(1.00f, 0.55f, 0.10f, 1f),
+        Accent2 = new(0.75f, 0.78f, 0.80f, 1f),
+        Good = new(0.55f, 0.80f, 0.45f, 1f),
+        Warn = new(1.00f, 0.80f, 0.20f, 1f),
+        Info = new(0.55f, 0.70f, 0.85f, 1f),
+        Bad = new(0.90f, 0.30f, 0.25f, 1f),
+        Text = new(0.90f, 0.92f, 0.94f, 1f),
+        Sub = new(0.60f, 0.63f, 0.66f, 1f),
+        BannerText = new(0.95f, 0.96f, 0.97f, 1f),
+        Button = new(0.25f, 0.26f, 0.28f, 1f),
+        ButtonHover = new(0.33f, 0.34f, 0.37f, 1f),
+        ButtonActive = new(0.20f, 0.21f, 0.23f, 1f),
+        FrameBg = new(0.22f, 0.23f, 0.25f, 1f),
+        FrameHover = new(0.28f, 0.29f, 0.32f, 1f),
+        TitleBg = new(0.16f, 0.17f, 0.18f, 1f),
+        Tab = new(0.19f, 0.20f, 0.22f, 1f),
+        TabHover = new(0.33f, 0.34f, 0.37f, 1f),
+        TabActive = new(0.42f, 0.43f, 0.46f, 1f),
+        Header = new(0.25f, 0.26f, 0.28f, 1f),
+        HeaderHover = new(0.33f, 0.34f, 0.37f, 1f),
+        HeaderActive = new(0.38f, 0.39f, 0.42f, 1f),
+        BannerA = new(0.25f, 0.26f, 0.28f, 1f),
+        BannerB = new(0.15f, 0.16f, 0.17f, 1f),
+    };
+
+    /// <summary>像素风（复古深蓝 + 霓虹绿/品红）</summary>
+    private static ThemePalette Pixel() => new()
+    {
+        WindowBg = new(0.07f, 0.07f, 0.15f, 0.96f),
+        CardBg = new(0.10f, 0.10f, 0.22f, 0.93f),
+        CardBorder = new(0.30f, 0.90f, 0.60f, 0.50f),
+        Accent = new(0.30f, 1.00f, 0.55f, 1f),
+        Accent2 = new(1.00f, 0.35f, 0.75f, 1f),
+        Good = new(0.30f, 1.00f, 0.55f, 1f),
+        Warn = new(1.00f, 0.85f, 0.30f, 1f),
+        Info = new(0.40f, 0.80f, 1.00f, 1f),
+        Bad = new(1.00f, 0.30f, 0.45f, 1f),
+        Text = new(0.90f, 0.95f, 0.90f, 1f),
+        Sub = new(0.55f, 0.65f, 0.60f, 1f),
+        BannerText = new(0.95f, 1.00f, 0.95f, 1f),
+        Button = new(0.14f, 0.14f, 0.30f, 1f),
+        ButtonHover = new(0.20f, 0.20f, 0.42f, 1f),
+        ButtonActive = new(0.11f, 0.11f, 0.25f, 1f),
+        FrameBg = new(0.12f, 0.12f, 0.27f, 1f),
+        FrameHover = new(0.17f, 0.17f, 0.36f, 1f),
+        TitleBg = new(0.09f, 0.09f, 0.20f, 1f),
+        Tab = new(0.11f, 0.11f, 0.25f, 1f),
+        TabHover = new(0.20f, 0.20f, 0.42f, 1f),
+        TabActive = new(0.26f, 0.26f, 0.52f, 1f),
+        Header = new(0.14f, 0.14f, 0.30f, 1f),
+        HeaderHover = new(0.20f, 0.20f, 0.42f, 1f),
+        HeaderActive = new(0.23f, 0.23f, 0.47f, 1f),
+        BannerA = new(0.10f, 0.12f, 0.30f, 1f),
+        BannerB = new(0.05f, 0.06f, 0.18f, 1f),
+    };
+
+    /// <summary>简约风（浅灰白 + 单蓝强调）</summary>
+    private static ThemePalette Minimal() => new()
+    {
+        WindowBg = new(0.96f, 0.96f, 0.97f, 0.97f),
+        CardBg = new(1.00f, 1.00f, 1.00f, 0.90f),
+        CardBorder = new(0.80f, 0.80f, 0.83f, 0.60f),
+        Accent = new(0.20f, 0.45f, 0.85f, 1f),
+        Accent2 = new(0.45f, 0.50f, 0.58f, 1f),
+        Good = new(0.20f, 0.60f, 0.35f, 1f),
+        Warn = new(0.80f, 0.55f, 0.15f, 1f),
+        Info = new(0.20f, 0.45f, 0.85f, 1f),
+        Bad = new(0.75f, 0.25f, 0.25f, 1f),
+        Text = new(0.15f, 0.16f, 0.18f, 1f),
+        Sub = new(0.45f, 0.47f, 0.50f, 1f),
+        BannerText = new(0.15f, 0.16f, 0.18f, 1f),
+        Button = new(0.88f, 0.89f, 0.91f, 1f),
+        ButtonHover = new(0.80f, 0.81f, 0.84f, 1f),
+        ButtonActive = new(0.74f, 0.75f, 0.78f, 1f),
+        FrameBg = new(0.92f, 0.92f, 0.94f, 1f),
+        FrameHover = new(0.86f, 0.86f, 0.89f, 1f),
+        TitleBg = new(0.85f, 0.86f, 0.88f, 1f),
+        Tab = new(0.90f, 0.90f, 0.92f, 1f),
+        TabHover = new(0.80f, 0.81f, 0.84f, 1f),
+        TabActive = new(0.72f, 0.74f, 0.80f, 1f),
+        Header = new(0.88f, 0.89f, 0.91f, 1f),
+        HeaderHover = new(0.80f, 0.81f, 0.84f, 1f),
+        HeaderActive = new(0.76f, 0.77f, 0.81f, 1f),
+        BannerA = new(0.90f, 0.91f, 0.93f, 1f),
+        BannerB = new(0.82f, 0.83f, 0.86f, 1f),
     };
 }

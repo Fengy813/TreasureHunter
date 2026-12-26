@@ -51,6 +51,8 @@ public class LogParser : IDisposable
     private static readonly Regex GilReceived = new(@"^获得了(?<g>[\d,]+)金币。$", RegexOptions.Compiled);
     // 传送费消耗（两种常见句式）
     private static readonly Regex TeleportFee = new(@"^(支付了(?<g>[\d,]+)金币的传送费|传送费(?<g>[\d,]+)金币已支付)。$", RegexOptions.Compiled);
+    // 购买地图（市场/商店聊天句式）
+    private static readonly Regex MapBought = new(@"^购买了“(?<item>.+?)”(×(?<n>\d+))?。$", RegexOptions.Compiled);
     // 掉落内核
     private static readonly Regex ItemLoot = new(@"^(?<name>[^:]*?)获得了“(?<item>.+?)”×?(?<count>\d{1,4})?。$", RegexOptions.Compiled);
     // 地图数 / 各层地图数
@@ -135,11 +137,14 @@ public class LogParser : IDisposable
     };
     #endregion
 
-    public LogParser(IChatGui chatGui, Configuration config, TreasureData data)
+    private readonly PriceService _prices;
+
+    public LogParser(IChatGui chatGui, Configuration config, TreasureData data, PriceService prices)
     {
         _chatGui = chatGui;
         _config = config;
         _data = data;
+        _prices = prices;
         _chatGui.ChatMessage += OnChatMessage;
     }
 
@@ -225,6 +230,31 @@ public class LogParser : IDisposable
             return;
         }
 
+        // ---- 购买地图自动记录（仅白名单） ----
+        var mb = MapBought.Match(text);
+        if (mb.Success)
+        {
+            var item = mb.Groups["item"].Value;
+            if (_config.MapAutoRecord && _config.MapPrices.ContainsKey(item))
+            {
+                int n = 1;
+                if (mb.Groups["n"].Success) int.TryParse(mb.Groups["n"].Value, out n);
+                if (n < 1) n = 1;
+                double unit = _prices.TryGetPrice(item, out var wan) ? wan * 10000
+                    : (_config.MapPrices.TryGetValue(item, out var g) ? g : 0);
+                if (unit > 0)
+                {
+                    _data.AddMapPurchaseCost(unit * n);
+                    Echo?.Invoke($"自动记录买图: {item} x{n} ≈ {unit * n:N0} G");
+                }
+                else
+                {
+                    Echo?.Invoke($"买图 {item} 无可用单价，请在设置填写地图单价");
+                }
+            }
+            return;
+        }
+
         // ---- 掉落内核 ----
         var loot = ItemLoot.Match(text);
         if (loot.Success)
@@ -242,7 +272,7 @@ public class LogParser : IDisposable
         // ---- 地图数 ----
         if (MapDone.IsMatch(text))
         {
-            _data.AddMap();
+            _data.AddMap(_config);
             return;
         }
 
@@ -252,7 +282,7 @@ public class LogParser : IDisposable
         {
             var name = ds.Groups["name"].Value;
             if (DungeonMap.TryGetValue(name, out var info))
-                _data.StartDuty(name, info.tier, info.temple);
+                _data.StartDuty(name, info.tier, info.temple, _config);
             return;
         }
 
@@ -260,7 +290,7 @@ public class LogParser : IDisposable
         var de = DutyEndRe.Match(text);
         if (de.Success)
         {
-            var summary = _data.EndDuty();
+            var summary = _data.EndDuty(_config);
             if (_config.DutyEndEcho) DutyEnd?.Invoke(summary);
             return;
         }

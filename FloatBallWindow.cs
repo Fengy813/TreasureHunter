@@ -96,8 +96,8 @@ public class FloatBallWindow : Window, IDisposable
         var wrap = ResolveBall().GetWrapOrDefault();
         if (wrap != null && wrap.Width > 0)
         {
-            ImGui.SetCursorScreenPos(center - new Vector2(imgSize / 2, imgSize / 2));
-            ImGui.Image(wrap.Handle, new Vector2(imgSize, imgSize));
+            // 方形上传自动圆形适配（中心裁剪防拉伸）
+            AvatarUtil.DrawCircle(dl, wrap, center - new Vector2(imgSize / 2, imgSize / 2), imgSize);
         }
         else
         {
@@ -154,7 +154,12 @@ public class FloatBallWindow : Window, IDisposable
         }
 
         if (_hovered)
-            ImGui.SetTooltip("单击展开 / 拖动移动 / 滚轮调大小 / 双击复位");
+        {
+            ImGui.BeginTooltip();
+            ImGui.Text($"盈亏: {(profit >= 0 ? "+" : "")}{profit:N0} G");
+            ImGui.TextColored(new Vector4(0.7f, 0.7f, 0.7f, 1f), "单击展开 / 拖动移动 / 滚轮调大小 / 双击复位");
+            ImGui.EndTooltip();
+        }
     }
 
     /// <summary>靠边自动吸附</summary>

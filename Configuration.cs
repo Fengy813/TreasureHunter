@@ -26,12 +26,58 @@ public class Configuration
     public double AdditionalCost { get; set; } = 0.0;
     #endregion
 
+    #region 模块开关
+    /// <summary>基础功能：自动检测</summary>
+    public bool EnableAutoDetect { get; set; } = true;
+
+    /// <summary>重置类：进招募/自开招募/加小队时自动重置（同队长不重置）</summary>
+    public bool AutoResetOnParty { get; set; } = true;
+
+    /// <summary>小队类：roll点提醒</summary>
+    public bool RollReminder { get; set; } = true;
+
+    /// <summary>门发光提醒</summary>
+    public bool DoorGlowNotice { get; set; } = true;
+
+    /// <summary>出洞计图默语显示</summary>
+    public bool DutyEndEcho { get; set; } = true;
+
+    /// <summary>购买地图自动记录（仅wiki白名单地图，金额取市价或手动 map 单价）</summary>
+    public bool MapAutoRecord { get; set; } = false;
+
+    /// <summary>结果预测总开关（聊天统计级）</summary>
+    public bool PredictionEnabled { get; set; } = false;
+    #endregion
+
+    #region 报表包含项（统计类）
+    public bool ReportIncludeTemple { get; set; } = true;
+    public bool ReportIncludeCanal { get; set; } = true;
+    public bool ReportIncludeExtra { get; set; } = true;
+    public bool ReportIncludeRecruitment { get; set; } = true;
+    #endregion
+
+    #region 窗口状态
+    public bool MainWindowVisible { get; set; } = true;
+    public bool SettingsWindowVisible { get; set; } = false;
+
+    /// <summary>悬浮球直径（像素）</summary>
+    public int FloatBallSize { get; set; } = 84;
+    #endregion
+
+    #region 发送方式（鲶鱼精邮差）
+    /// <summary>0=自动(IPC优先,HTTP次之) 1=仅IPC 2=仅HTTP 3=仅剪贴板</summary>
+    public int SendMode { get; set; } = 0;
+
+    /// <summary>鲶鱼精邮差 HTTP 端口</summary>
+    public int PostNamazuPort { get; set; } = 2019;
+    #endregion
+
     #region 界面选项
     /// <summary>掉落页只显示特殊掉落物（物品模块配置的）</summary>
     public bool LootOnlySpecial { get; set; } = false;
 
-    /// <summary>主题：固定 FF14 原生（保留字段兼容旧配置）</summary>
-    public int Theme { get; set; } = 1;
+    /// <summary>主题：0原生 1工业风 2像素风 3简约风（仅配色）</summary>
+    public int Theme { get; set; } = 0;
 
     /// <summary>字号缩放（0.8–1.6）</summary>
     public float FontScale { get; set; } = 1.0f;
@@ -57,79 +103,81 @@ public class Configuration
     /// <summary>新手引导已完成</summary>
     public bool GuideDone { get; set; } = false;
 
+    /// <summary>支出输入记忆：上次传送费</summary>
+    public double LastTeleportInput { get; set; } = 0;
+
+    /// <summary>支出输入记忆：上次买图金额</summary>
+    public double LastMapInput { get; set; } = 0;
+
     /// <summary>运行时市价缓存（万G），不持久化</summary>
     [JsonIgnore]
     public Dictionary<string, double> LivePrices { get; set; } = new();
     #endregion
 
-    #region 模块开关
-    /// <summary>基础功能：自动检测</summary>
-    public bool EnableAutoDetect { get; set; } = true;
-
-    /// <summary>重置类：进招募/自开招募/加小队时自动重置（同队长不重置）</summary>
-    public bool AutoResetOnParty { get; set; } = true;
-
-    /// <summary>小队类：roll点提醒</summary>
-    public bool RollReminder { get; set; } = true;
-
-    /// <summary>门发光提醒</summary>
-    public bool DoorGlowNotice { get; set; } = true;
-
-    /// <summary>出洞计图默语显示</summary>
-    public bool DutyEndEcho { get; set; } = true;
-    #endregion
-
-    #region 报表包含项（统计类 6.5-6.8）
-    public bool ReportIncludeTemple { get; set; } = true;
-    public bool ReportIncludeCanal { get; set; } = true;
-    public bool ReportIncludeExtra { get; set; } = true;
-    public bool ReportIncludeRecruitment { get; set; } = true;
-    #endregion
-
-    #region 窗口状态
-    public bool MainWindowVisible { get; set; } = true;
-    public bool SettingsWindowVisible { get; set; } = false;
-
-    /// <summary>悬浮球直径（像素）</summary>
-    public int FloatBallSize { get; set; } = 84;
-    #endregion
-
-    #region 发送方式（鲶鱼精邮差）
-    /// <summary>0=自动(IPC优先,HTTP次之) 1=仅IPC 2=仅HTTP 3=仅剪贴板</summary>
-    public int SendMode { get; set; } = 0;
-
-    /// <summary>鲶鱼精邮差 HTTP 端口</summary>
-    public int PostNamazuPort { get; set; } = 2019;
-    #endregion
-
-    #region 物品价格表
-    /// <summary>物品名称 -> 单价（万G）</summary>
+    #region 物品表（按地图版本分组）
+    /// <summary>物品名称 -> 手动单价/锁定估价（万G）</summary>
     public Dictionary<string, double> ItemPrices { get; set; } = new()
     {
-        { "半角菌", 3300 },
-        { "小小羊", 550 },
-        { "幻梦武器箱", 600 },
-        { "索取小猫", 180 },
-        { "神话传令官布料", 50 },
-        { "能量饮料GG", 100 },
-        { "羊角笛", 80 },
-        { "健身地垫", 60 },
-        { "永护塔路灯", 40 },
-        { "火炬", 30 },
-        { "运动布", 20 },
-        { "靛蓝斜纹布", 15 },
+        { "羊角笛", 1100 },
+        { "小小羊", 160 },
+        { "索取小猫", 50 },
+        { "幻梦武器箱", 300 },
+        { "深层传送魔纹的地图", 15 },
     };
 
     /// <summary>物品出货后额外加工资（万G/次）</summary>
     public Dictionary<string, double> ItemBonusWage { get; set; } = new()
     {
-        { "半角菌", 100 },
+        { "羊角笛", 50 },
         { "小小羊", 10 },
+        { "幻梦武器箱", 20 },
     };
+
+    /// <summary>物品所属地图版本（G8/G10/G12/G14/G15/G17/G18/绿图）</summary>
+    public Dictionary<string, string> ItemTiers { get; set; } = new()
+    {
+        { "羊角笛", "G18" },
+        { "小小羊", "G18" },
+        { "索取小猫", "G18" },
+        { "幻梦武器箱", "G18" },
+        { "深层传送魔纹的地图", "G10" },
+    };
+
+    /// <summary>锁定手动价（true=忽略自动估价）</summary>
+    public Dictionary<string, bool> PriceLocked { get; set; } = new();
+    #endregion
+
+    #region 地图购买白名单（wiki 名称）与手动单价（G）
+    /// <summary>地图名称 -> 手动单价（G），键集合即自动记录白名单</summary>
+    public Dictionary<string, double> MapPrices { get; set; } = new()
+    {
+        { "陈旧的巨龙革地图", 5000 },        // G8
+        { "陈旧的瞪羚革地图", 8000 },        // G10
+        { "陈旧的缠尾蛟革地图", 10000 },     // G12
+        { "陈旧的金毗罗鳄革地图", 12000 },   // G14
+        { "陈旧的蛇牛革地图", 12000 },       // G15
+        { "陈旧的狞豹革地图", 15000 },       // G17
+        { "陈旧的卡冈图亚革地图", 24000 },   // G18
+    };
+    #endregion
+
+    #region 预测历史（持久化）
+    /// <summary>各层历史记录（供结果预测）</summary>
+    public Dictionary<string, TierRecord> TierHistory { get; set; } = new();
     #endregion
 
     /// <summary>历史分段记录（最多保留50条）</summary>
     public List<SessionSnapshot> SavedSnapshots { get; set; } = new();
+}
+
+/// <summary>单层历史累计（预测用）</summary>
+[Serializable]
+public class TierRecord
+{
+    public int Runs { get; set; }
+    public int Bottoms { get; set; }
+    public int Maps { get; set; }
+    public double ValueGil { get; set; }
 }
 
 /// <summary>

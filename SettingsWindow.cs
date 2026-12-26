@@ -189,7 +189,13 @@ public class SettingsWindow : Window, IDisposable
     private void DrawAppearanceSettings()
     {
         ImGui.TextColored(Sakura, "主题");
-        ImGui.TextColored(TextColor, "当前主题：FF14 原生（深褐金铜 + 羊皮纸字色）");
+        string[] themes = { "原生", "工业风", "像素风", "简约风" };
+        int theme = Math.Clamp(_config.Theme, 0, 3);
+        ImGui.PushItemWidth(200 * U);
+        if (ImGui.Combo("##Theme", ref theme, themes, themes.Length))
+            _config.Theme = theme;
+        ImGui.PopItemWidth();
+        ImGui.TextColored(SubText, "主题仅改变配色，不影响字体/分辨率/字号等布局");
         ImGui.Spacing();
         ImGui.Separator();
         ImGui.Spacing();
@@ -227,7 +233,11 @@ public class SettingsWindow : Window, IDisposable
         // 预览
         var wrap = ResolveAvatar().GetWrapOrDefault();
         if (wrap != null && wrap.Width > 0)
-            ImGui.Image(wrap.Handle, new Vector2(48 * U, 48 * U));
+        {
+            float s = 48 * U;
+            AvatarUtil.DrawCircle(ImGui.GetWindowDrawList(), wrap, ImGui.GetCursorScreenPos(), s);
+            ImGui.Dummy(new Vector2(s, s));
+        }
         ImGui.SameLine();
         ImGui.TextColored(SubText, "预览（悬浮球与主面板横幅共用）");
         ImGui.Spacing();
@@ -271,13 +281,18 @@ public class SettingsWindow : Window, IDisposable
         ImGui.TextColored(Sky, "信息色");
     }
 
+    private static readonly string[] TierKeys = { "G8", "G10", "G12", "G14", "G15", "G17", "G18", "绿图", "未分组" };
+
+    private string TierOf(string name) =>
+        _config.ItemTiers.TryGetValue(name, out var t) ? t : "未分组";
+
     private void DrawItemPriceSettings()
     {
-        ImGui.TextColored(Sakura, "物品价格管理");
+        ImGui.TextColored(Sakura, "物品价格管理（按地图版本分组·可折叠）");
         ImGui.Spacing();
 
         bool autoPrice = _config.AutoPriceEnabled;
-        if (ImGui.Checkbox("启用 Universalis 自动估值（失败回退手动单价）", ref autoPrice))
+        if (ImGui.Checkbox("启用 Universalis 自动估值（锁定项除外）", ref autoPrice))
         {
             _config.AutoPriceEnabled = autoPrice;
             if (autoPrice) _ = _prices.RefreshAsync(_config.ItemPrices.Keys.Concat(new[] { "水晶晶簇" }));
@@ -290,48 +305,77 @@ public class SettingsWindow : Window, IDisposable
         ImGui.PopItemWidth();
         ImGui.SameLine();
         if (ImGui.Button("刷新市价", new Vector2(80 * U, 24 * U)))
-            _ = _prices.RefreshAsync(_config.ItemPrices.Keys.Concat(new[] { "水晶晶簇" }));
+            _ = _prices.RefreshAsync(_config.ItemPrices.Keys.Concat(_config.MapPrices.Keys).Concat(new[] { "水晶晶簇" }));
         ImGui.TextColored(SubText, _prices.Busy
             ? "刷新中…"
             : _prices.Status + (_prices.LastUpdate != default ? $"　{_prices.LastUpdate:HH:mm:ss}" : ""));
         ImGui.Spacing();
 
-        ImGui.BeginChild("ItemList", new Vector2(0, 220 * U), true);
-
+        ImGui.BeginChild("ItemList", new Vector2(0, 260 * U), true);
         if (_config.ItemPrices.Count == 0)
             ImGui.TextColored(SubText, "暂无配置物品，请在下方添加");
 
-        var itemsToRemove = new List<string>();
-        foreach (var kv in _config.ItemPrices)
+        var toRemove = new List<string>();
+        foreach (var tier in TierKeys)
         {
-            string name = kv.Key;
-            double price = kv.Value;
-            double bonus = 0;
-            _config.ItemBonusWage.TryGetValue(name, out bonus);
-
-            ImGui.Bullet();
-            ImGui.TextColored(TextColor, name);
-            ImGui.SameLine(150 * U);
-            ImGui.TextColored(Sky, $"单价: {price:N0}万G");
-            ImGui.SameLine(280 * U);
-            ImGui.TextColored(Mint, $"加工资: {bonus:N0}万G");
-            ImGui.SameLine(410 * U);
-            if (ImGui.SmallButton($"删除##{name}"))
-                itemsToRemove.Add(name);
+            var names = _config.ItemPrices.Keys.Where(k => TierOf(k) == tier).ToList();
+            if (names.Count == 0) continue;
+            if (ImGui.CollapsingHeader($"{tier}（{names.Count}）", ImGuiTreeNodeFlags.DefaultOpen))
+            {
+                ImGui.Indent(8 * U);
+                foreach (var name in names)
+                {
+                    ImGui.TextColored(TextColor, name);
+                    // 市场价（自动估价）与手动单价分开显示
+                    ImGui.SameLine(140 * U);
+                    ImGui.TextColored(SubText, "市价:");
+                    ImGui.SameLine(180 * U);
+                    ImGui.TextColored(Sky, _prices.TryGetPrice(name, out var wan) ? $"{wan:N1}万" : "—");
+                    ImGui.SameLine(240 * U);
+                    ImGui.TextColored(SubText, "手动:");
+                    ImGui.SameLine(280 * U);
+                    double manual = _config.ItemPrices[name];
+                    ImGui.PushItemWidth(70 * U);
+                    if (ImGui.InputDouble($"##m_{name}", ref manual, 10, 100, "%.0f"))
+                        _config.ItemPrices[name] = Math.Max(0, manual);
+                    ImGui.PopItemWidth();
+                    ImGui.SameLine(360 * U);
+                    ImGui.TextColored(SubText, "加工资:");
+                    ImGui.SameLine(410 * U);
+                    double bonus = _config.ItemBonusWage.TryGetValue(name, out var b) ? b : 0;
+                    ImGui.PushItemWidth(60 * U);
+                    if (ImGui.InputDouble($"##b_{name}", ref bonus, 1, 10, "%.0f"))
+                        _config.ItemBonusWage[name] = Math.Max(0, bonus);
+                    ImGui.PopItemWidth();
+                    ImGui.SameLine(480 * U);
+                    bool locked = _config.PriceLocked.TryGetValue(name, out var lk) && lk;
+                    if (ImGui.Checkbox($"锁##{name}", ref locked))
+                        _config.PriceLocked[name] = locked;
+                    if (ImGui.IsItemHovered()) ImGui.SetTooltip("锁定后忽略自动估价，只用手动单价");
+                    ImGui.SameLine(520 * U);
+                    int ti = Array.IndexOf(TierKeys, TierOf(name));
+                    ImGui.PushItemWidth(70 * U);
+                    if (ImGui.Combo($"##t_{name}", ref ti, TierKeys, TierKeys.Length))
+                        _config.ItemTiers[name] = TierKeys[Math.Clamp(ti, 0, TierKeys.Length - 1)];
+                    ImGui.PopItemWidth();
+                    ImGui.SameLine(600 * U);
+                    if (ImGui.SmallButton($"删##{name}")) toRemove.Add(name);
+                }
+                ImGui.Unindent(8 * U);
+            }
         }
-
-        foreach (var name in itemsToRemove)
+        foreach (var name in toRemove)
         {
             _config.ItemPrices.Remove(name);
             _config.ItemBonusWage.Remove(name);
+            _config.ItemTiers.Remove(name);
+            _config.PriceLocked.Remove(name);
         }
-
         ImGui.EndChild();
 
         ImGui.Spacing();
         ImGui.Separator();
         ImGui.Spacing();
-
         ImGui.TextColored(Sky, "添加新物品");
         ImGui.Spacing();
 
@@ -340,8 +384,14 @@ public class SettingsWindow : Window, IDisposable
         ImGui.PushItemWidth(160 * U);
         ImGui.InputText("##NewItemName", ref _newItemName, 30);
         ImGui.PopItemWidth();
+        ImGui.SameLine();
+        int nti = Array.IndexOf(TierKeys, _newItemTier);
+        ImGui.PushItemWidth(80 * U);
+        if (ImGui.Combo("##NewItemTier", ref nti, TierKeys, TierKeys.Length))
+            _newItemTier = TierKeys[Math.Clamp(nti, 0, TierKeys.Length - 1)];
+        ImGui.PopItemWidth();
 
-        ImGui.TextColored(TextColor, "单价（万G）:");
+        ImGui.TextColored(TextColor, "手动单价（万G）:");
         ImGui.SameLine();
         ImGui.PushItemWidth(100 * U);
         ImGui.InputDouble("##NewItemPrice", ref _newItemPrice, 10, 100, "%.0f");
@@ -358,8 +408,10 @@ public class SettingsWindow : Window, IDisposable
         {
             if (!string.IsNullOrWhiteSpace(_newItemName))
             {
-                _config.ItemPrices[_newItemName.Trim()] = _newItemPrice;
-                _config.ItemBonusWage[_newItemName.Trim()] = _newItemBonus;
+                var n = _newItemName.Trim();
+                _config.ItemPrices[n] = _newItemPrice;
+                _config.ItemBonusWage[n] = _newItemBonus;
+                _config.ItemTiers[n] = _newItemTier;
                 _newItemName = "";
                 _newItemPrice = 0;
                 _newItemBonus = 0;
@@ -370,6 +422,7 @@ public class SettingsWindow : Window, IDisposable
     private string _newItemName = "";
     private double _newItemPrice;
     private double _newItemBonus;
+    private string _newItemTier = "G18";
 
     private void DrawWageSettings()
     {
@@ -485,6 +538,28 @@ public class SettingsWindow : Window, IDisposable
 
         v = _config.ReportIncludeRecruitment;
         if (ImGui.Checkbox("包含招募信息", ref v)) _config.ReportIncludeRecruitment = v;
+
+        ImGui.Spacing();
+        ImGui.Separator();
+        ImGui.Spacing();
+        v = _config.MapAutoRecord;
+        if (ImGui.Checkbox("购买地图自动记录（仅wiki白名单地图）", ref v)) _config.MapAutoRecord = v;
+        ImGui.TextColored(SubText, "金额优先取Universalis市价，否则用下方手动单价");
+        if (ImGui.CollapsingHeader("地图手动单价（G）"))
+        {
+            ImGui.Indent(8 * U);
+            foreach (var key in _config.MapPrices.Keys.ToList())
+            {
+                ImGui.TextColored(TextColor, key);
+                ImGui.SameLine(220 * U);
+                double mp = _config.MapPrices[key];
+                ImGui.PushItemWidth(100 * U);
+                if (ImGui.InputDouble($"##map_{key}", ref mp, 1000, 5000, "%.0f"))
+                    _config.MapPrices[key] = Math.Max(0, mp);
+                ImGui.PopItemWidth();
+            }
+            ImGui.Unindent(8 * U);
+        }
 
         ImGui.Spacing();
         ImGui.Separator();

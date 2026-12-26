@@ -36,6 +36,7 @@ public class MainWindow : Window, IDisposable
     private int _guideStep;
     private bool _guideOpened;
     private bool _resetExport;
+    private bool _histResetPending;
 
     /// <summary>重看新手引导</summary>
     public void RestartGuide()
@@ -124,6 +125,8 @@ public class MainWindow : Window, IDisposable
         _iconTexture = iconTexture;
         _tex = tex;
         _ui = ui;
+        _inputTeleport = config.LastTeleportInput;
+        _inputMapBuy = config.LastMapInput;
 
         SizeConstraints = new WindowSizeConstraints
         {
@@ -180,6 +183,12 @@ public class MainWindow : Window, IDisposable
                 DrawHistory();
                 ImGui.EndTabItem();
             }
+            if (ImGui.BeginTabItem("预测"))
+            {
+                ImGui.Spacing();
+                DrawPrediction();
+                ImGui.EndTabItem();
+            }
             ImGui.EndTabBar();
         }
 
@@ -208,6 +217,29 @@ public class MainWindow : Window, IDisposable
             if (ImGui.Button("取消", new Vector2(80 * U, 26 * U)))
             {
                 _plugin.CancelReset();
+                ImGui.CloseCurrentPopup();
+            }
+            ImGui.EndPopup();
+        }
+
+        // 历史重置二次确认
+        if (_histResetPending) ImGui.OpenPopup("重置历史##th");
+        if (ImGui.BeginPopupModal("重置历史##th", ImGuiWindowFlags.AlwaysAutoResize))
+        {
+            ImGui.TextColored(BadRed, "将清空全部分段历史记录！");
+            ImGui.TextColored(SubText, "建议先导出CSV。当前段数据不受影响。");
+            ImGui.Spacing();
+            if (ImGui.Button("确认清空", new Vector2(100 * U, 26 * U)))
+            {
+                _config.SavedSnapshots.Clear();
+                _plugin.SaveConfig();
+                _histResetPending = false;
+                ImGui.CloseCurrentPopup();
+            }
+            ImGui.SameLine();
+            if (ImGui.Button("取消", new Vector2(80 * U, 26 * U)))
+            {
+                _histResetPending = false;
                 ImGui.CloseCurrentPopup();
             }
             ImGui.EndPopup();
@@ -322,8 +354,7 @@ public class MainWindow : Window, IDisposable
         // 头像（支持自定义）
         var wrap = ResolveAvatar().GetWrapOrDefault();
         if (wrap != null && wrap.Width > 0)
-            dl.AddImageRounded(wrap.Handle, pos + new Vector2(6 * U, 6 * U), pos + new Vector2(46 * U, 46 * U),
-                Vector2.Zero, Vector2.One, 0xFFFFFFFF, CR);
+            AvatarUtil.DrawRounded(dl, wrap, pos + new Vector2(6 * U, 6 * U), 40 * U, CR);
 
         dl.AddText(pos + new Vector2(54 * U, 10 * U), ImGui.ColorConvertFloat4ToU32(Plum), "挖宝会计");
         dl.AddText(pos + new Vector2(54 * U, 30 * U), ImGui.ColorConvertFloat4ToU32(SubText),
@@ -446,6 +477,7 @@ public class MainWindow : Window, IDisposable
             ImGui.SameLine();
             if (ImGui.SmallButton("记录##tp") && _inputTeleport > 0)
             {
+                _config.LastTeleportInput = _inputTeleport;
                 _data.AddTeleportCost(_inputTeleport);
                 _inputTeleport = 0;
             }
@@ -458,6 +490,7 @@ public class MainWindow : Window, IDisposable
             ImGui.SameLine();
             if (ImGui.SmallButton("记录##map") && _inputMapBuy > 0)
             {
+                _config.LastMapInput = _inputMapBuy;
                 _data.AddMapPurchaseCost(_inputMapBuy);
                 _inputMapBuy = 0;
             }
@@ -467,7 +500,10 @@ public class MainWindow : Window, IDisposable
             ImGui.Unindent(8 * U);
         }
 
-        ImGui.TextColored(SubText, $"耗时 {_data.GetDurationDescription()}　已分段 {_config.SavedSnapshots.Count} 次");
+        if (ImGui.SmallButton(_data.TimerRunning ? "暂停计时" : "开始计时"))
+            _data.ToggleTimer();
+        ImGui.SameLine();
+        ImGui.TextColored(SubText, $"耗时 {_data.GetDurationDescription()}（{(_data.TimerRunning ? "计时中" : "已暂停")}）　已分段 {_config.SavedSnapshots.Count} 次");
     }
     #endregion
 
@@ -612,6 +648,11 @@ public class MainWindow : Window, IDisposable
         ImGui.PopStyleColor(2);
         ImGui.SameLine();
         if (ImGui.Button("打开目录", new Vector2(90 * U, 26 * U))) _plugin.OpenExportFolder();
+        ImGui.SameLine();
+        ImGui.PushStyleColor(ImGuiCol.Button, BadRed);
+        ImGui.PushStyleColor(ImGuiCol.ButtonHovered, BadRed);
+        if (ImGui.Button("重置历史", new Vector2(90 * U, 26 * U))) _histResetPending = true;
+        ImGui.PopStyleColor(2);
         ImGui.Spacing();
 
         // 事件日志（折叠 + 滚动，上限2000条）
@@ -646,6 +687,58 @@ public class MainWindow : Window, IDisposable
                     ImGui.TextColored(Sky, s.RouteSummary);
             });
         }
+    }
+    #endregion
+
+    #region 预测
+    private void DrawPrediction()
+    {
+        bool en = _config.PredictionEnabled;
+        if (ImGui.Checkbox("启用结果预测（聊天统计级）", ref en))
+            _config.PredictionEnabled = en;
+        ImGui.TextColored(SubText, "基于本插件累计的历史下底/出货统计估算，非网络包级实时预测；样本越多越准。");
+        ImGui.Spacing();
+        if (!en)
+        {
+            ImGui.TextColored(SubText, "预测已关闭");
+            return;
+        }
+
+        if (!string.IsNullOrEmpty(_data.CurrentTier))
+        {
+            var (rate, perMap, runs) = TreasureData.Forecast(_config, _data.CurrentTier);
+            DrawCard($"当前层预测：{_data.CurrentTier}", () =>
+            {
+                NumText(Sakura, $"历史下底率 {rate * 100:F0}%（样本 {runs}）");
+                NumText(Butter, $"每图期望出货 {perMap:N0} G");
+                ImGui.TextColored(rate >= 0.6 ? GoodGreen : SubText,
+                    rate >= 0.6 ? "建议：值得继续打" : "建议：谨慎投入，注意成本");
+            });
+        }
+
+        DrawCard("各层历史与预测", () =>
+        {
+            if (ImGui.BeginTable("Forecast", 5, ImGuiTableFlags.Borders | ImGuiTableFlags.RowBg | ImGuiTableFlags.SizingFixedFit))
+            {
+                ImGui.TableSetupColumn("层");
+                ImGui.TableSetupColumn("样本");
+                ImGui.TableSetupColumn("下底率");
+                ImGui.TableSetupColumn("每图期望(G)");
+                ImGui.TableSetupColumn("建议");
+                ImGui.TableHeadersRow();
+                foreach (var key in new[] { "G8", "G10", "G12", "G14", "G15", "G17", "G18", "绿图" })
+                {
+                    var (rate, perMap, runs) = TreasureData.Forecast(_config, key);
+                    ImGui.TableNextRow();
+                    ImGui.TableNextColumn(); ImGui.Text(key);
+                    ImGui.TableNextColumn(); ImGui.Text(runs.ToString());
+                    ImGui.TableNextColumn(); ImGui.Text(runs == 0 ? "-" : $"{rate * 100:F0}%");
+                    ImGui.TableNextColumn(); ImGui.Text($"{perMap:N0}");
+                    ImGui.TableNextColumn(); ImGui.Text(runs == 0 ? "无样本" : (rate >= 0.6 ? "值得打" : "谨慎"));
+                }
+                ImGui.EndTable();
+            }
+        });
     }
     #endregion
 

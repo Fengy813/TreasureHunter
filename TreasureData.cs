@@ -41,6 +41,51 @@ public class TreasureData
     public DateTime StartTime { get; set; } = DateTime.Now;
     #endregion
 
+    #region 耗时计时（手动开始/暂停）
+    private TimeSpan _accum = TimeSpan.Zero;
+    private DateTime? _runStart = DateTime.Now;
+    public bool TimerRunning { get; private set; } = true;
+
+    public void ToggleTimer()
+    {
+        if (TimerRunning)
+        {
+            if (_runStart.HasValue) _accum += DateTime.Now - _runStart.Value;
+            _runStart = null;
+            TimerRunning = false;
+        }
+        else
+        {
+            _runStart = DateTime.Now;
+            TimerRunning = true;
+        }
+    }
+    #endregion
+
+    #region 预测历史
+    private double _runStartValue;
+
+    private static TierRecord Hist(Configuration cfg, string tier)
+    {
+        if (!cfg.TierHistory.TryGetValue(tier, out var r))
+        {
+            r = new TierRecord();
+            cfg.TierHistory[tier] = r;
+        }
+        return r;
+    }
+
+    /// <summary>拉普拉斯平滑下底率 + 每图期望价值</summary>
+    public static (double rate, double perMap, int runs) Forecast(Configuration cfg, string tier)
+    {
+        if (!cfg.TierHistory.TryGetValue(tier, out var r) || r.Runs == 0)
+            return (0.5, 0, 0);
+        double rate = (r.Bottoms + 1.0) / (r.Runs + 2.0);
+        double perMap = r.Maps > 0 ? r.ValueGil / r.Maps : 0;
+        return (rate, perMap, r.Runs);
+    }
+    #endregion
+
     #region 分层统计
     /// <summary>各层统计（G8/G10/G12/G14/G15/G17/G18/绿图）</summary>
     public Dictionary<string, TierStats> Tiers { get; set; } = new();
@@ -95,6 +140,8 @@ public class TreasureData
     /// <summary>有效单价（万G）：自动估值开启且有市价时用市价，否则手动单价</summary>
     public static double PriceOf(Configuration cfg, string name)
     {
+        if (cfg.PriceLocked.TryGetValue(name, out var locked) && locked)
+            return cfg.ItemPrices.TryGetValue(name, out var mp) ? mp : 0;
         if (cfg.AutoPriceEnabled && cfg.LivePrices.TryGetValue(name, out var live)) return live;
         return cfg.ItemPrices.TryGetValue(name, out var p) ? p : 0;
     }
@@ -155,14 +202,20 @@ public class TreasureData
         CurrentDoorPath.Clear(); CurrentPortalFloors.Clear();
         Events.Clear();
         StartTime = DateTime.Now;
+        _accum = TimeSpan.Zero;
+        _runStart = DateTime.Now;
+        TimerRunning = true;
     }
 
     /// <summary>地图数 / 各层地图数</summary>
-    public void AddMap()
+    public void AddMap(Configuration cfg)
     {
         MapNum++;
         if (!string.IsNullOrEmpty(CurrentTier))
+        {
             Tier(CurrentTier).MapNum++;
+            Hist(cfg, CurrentTier).Maps++;
+        }
         Events.Add(new TreasureEvent { Time = DateTime.Now, Type = TreasureEventType.MapUsed, Description = $"地图 {MapNum}" });
     }
 
@@ -179,7 +232,7 @@ public class TreasureData
     }
 
     /// <summary>副本开始（神殿数量/绿图地图数/启动）</summary>
-    public void StartDuty(string name, string tier, bool isTemple)
+    public void StartDuty(string name, string tier, bool isTemple, Configuration cfg)
     {
         CurrentDungeon = name;
         CurrentTier = tier;
@@ -187,6 +240,7 @@ public class TreasureData
         ReachedBottom = ZpBossDown = XmBossDown = ElephantDown = false;
         CurrentDoorPath.Clear();
         CurrentPortalFloors.Clear();
+        _runStartValue = TotalItemValue(cfg) + Gil;
 
         if (isTemple) TempleNum++;
         if (name == "运河宝物库深层")
@@ -268,9 +322,17 @@ public class TreasureData
     }
 
     /// <summary>副本结束（4.3出洞计图 + 8.失败记录 + 选门结算）</summary>
-    public string EndDuty()
+    public string EndDuty(Configuration cfg)
     {
         FinalizeDoorPath();
+
+        if (!string.IsNullOrEmpty(CurrentTier))
+        {
+            var rec = Hist(cfg, CurrentTier);
+            rec.Runs++;
+            if (ReachedBottom) rec.Bottoms++;
+            rec.ValueGil += Math.Max(0, TotalItemValue(cfg) + Gil - _runStartValue);
+        }
 
         if (CurrentIsTemple && !ZpBossDown) OnionFail++;
         if (!CurrentIsTemple && CurrentTier != "绿图" && !XmBossDown && !string.IsNullOrEmpty(CurrentTier)) TuanFail++;
@@ -298,7 +360,7 @@ public class TreasureData
 
     public string GetDurationDescription()
     {
-        var span = DateTime.Now - StartTime;
+        var span = _accum + (TimerRunning && _runStart.HasValue ? DateTime.Now - _runStart.Value : TimeSpan.Zero);
         if (span.TotalHours >= 1) return $"{(int)span.TotalHours}小时{span.Minutes}分钟";
         return $"{span.Minutes}分钟{span.Seconds}秒";
     }
