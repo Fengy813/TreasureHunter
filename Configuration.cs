@@ -29,6 +29,12 @@ public class Configuration
     #region 界面选项
     /// <summary>掉落页只显示特殊掉落物（物品模块配置的）</summary>
     public bool LootOnlySpecial { get; set; } = false;
+
+    /// <summary>主题：0玻璃水晶 1黑 2白 3青 4蓝 5粉</summary>
+    public int Theme { get; set; } = 0;
+
+    /// <summary>字号缩放（0.8–1.6）</summary>
+    public float FontScale { get; set; } = 1.0f;
     #endregion
 
     #region 模块开关

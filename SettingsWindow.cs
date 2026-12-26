@@ -18,13 +18,23 @@ public class SettingsWindow : Window, IDisposable
     private double _newItemPrice;
     private double _newItemBonus;
 
-    private static readonly Vector4 BgColor = new(0.16f, 0.13f, 0.22f, 0.97f);
-    private static readonly Vector4 Sakura = new(1f, 0.72f, 0.80f, 1f);
-    private static readonly Vector4 Lavender = new(0.76f, 0.69f, 0.88f, 1f);
-    private static readonly Vector4 Mint = new(0.71f, 0.92f, 0.84f, 1f);
-    private static readonly Vector4 Sky = new(0.63f, 0.91f, 0.90f, 1f);
-    private static readonly Vector4 TextColor = new(1f, 0.96f, 0.97f, 1f);
-    private static readonly Vector4 SubText = new(0.72f, 0.68f, 0.80f, 1f);
+    // 主题色（每帧按配置刷新）
+    private Vector4 BgColor, CardBg, Sakura, Lavender, Mint, Sky, TextColor, SubText, GoodGreen, BadRed;
+    private Vector4 Btn, BtnHover, BtnActive, FrameBg, FrameHover, Tab, TabHover, TabActive;
+    private int _appliedTheme = -1;
+
+    private void ApplyTheme()
+    {
+        if (_appliedTheme == _config.Theme) return;
+        _appliedTheme = _config.Theme;
+        var t = ThemePalette.Get(_config.Theme);
+        BgColor = t.WindowBg; CardBg = t.CardBg;
+        Sakura = t.Accent; Lavender = t.Accent2; Mint = t.Good; Sky = t.Info;
+        TextColor = t.Text; SubText = t.Sub; GoodGreen = t.Good; BadRed = t.Bad;
+        Btn = t.Button; BtnHover = t.ButtonHover; BtnActive = t.ButtonActive;
+        FrameBg = t.FrameBg; FrameHover = t.FrameHover;
+        Tab = t.Tab; TabHover = t.TabHover; TabActive = t.TabActive;
+    }
 
     public SettingsWindow(Plugin plugin, Configuration config)
         : base("挖宝会计 - 设置 ##TreasureHunterSettings",
@@ -50,6 +60,8 @@ public class SettingsWindow : Window, IDisposable
 
     public override void Draw()
     {
+        ApplyTheme();
+        ImGui.SetWindowFontScale(_config.FontScale);
         PushStyle();
 
         ImGui.TextColored(Sakura, "挖宝会计 · 设置");
@@ -57,6 +69,12 @@ public class SettingsWindow : Window, IDisposable
 
         if (ImGui.BeginTabBar("SettingsTabs"))
         {
+            if (ImGui.BeginTabItem("外观"))
+            {
+                ImGui.Spacing();
+                DrawAppearanceSettings();
+                ImGui.EndTabItem();
+            }
             if (ImGui.BeginTabItem("工资"))
             {
                 ImGui.Spacing();
@@ -101,14 +119,15 @@ public class SettingsWindow : Window, IDisposable
     private void PushStyle()
     {
         ImGui.PushStyleColor(ImGuiCol.WindowBg, BgColor);
-        ImGui.PushStyleColor(ImGuiCol.Button, new Vector4(0.35f, 0.28f, 0.45f, 1f));
-        ImGui.PushStyleColor(ImGuiCol.ButtonHovered, new Vector4(0.45f, 0.36f, 0.56f, 1f));
-        ImGui.PushStyleColor(ImGuiCol.ButtonActive, new Vector4(0.30f, 0.24f, 0.40f, 1f));
-        ImGui.PushStyleColor(ImGuiCol.FrameBg, new Vector4(0.30f, 0.25f, 0.40f, 1f));
-        ImGui.PushStyleColor(ImGuiCol.FrameBgHovered, new Vector4(0.36f, 0.30f, 0.47f, 1f));
-        ImGui.PushStyleColor(ImGuiCol.Tab, new Vector4(0.28f, 0.23f, 0.38f, 1f));
-        ImGui.PushStyleColor(ImGuiCol.TabHovered, new Vector4(0.55f, 0.42f, 0.62f, 1f));
-        ImGui.PushStyleColor(ImGuiCol.TabActive, new Vector4(0.62f, 0.45f, 0.66f, 1f));
+        ImGui.PushStyleColor(ImGuiCol.ChildBg, CardBg);
+        ImGui.PushStyleColor(ImGuiCol.Button, Btn);
+        ImGui.PushStyleColor(ImGuiCol.ButtonHovered, BtnHover);
+        ImGui.PushStyleColor(ImGuiCol.ButtonActive, BtnActive);
+        ImGui.PushStyleColor(ImGuiCol.FrameBg, FrameBg);
+        ImGui.PushStyleColor(ImGuiCol.FrameBgHovered, FrameHover);
+        ImGui.PushStyleColor(ImGuiCol.Tab, Tab);
+        ImGui.PushStyleColor(ImGuiCol.TabHovered, TabHover);
+        ImGui.PushStyleColor(ImGuiCol.TabActive, TabActive);
         ImGui.PushStyleColor(ImGuiCol.CheckMark, Sakura);
         ImGui.PushStyleVar(ImGuiStyleVar.WindowRounding, 12f);
         ImGui.PushStyleVar(ImGuiStyleVar.FrameRounding, 8f);
@@ -119,9 +138,43 @@ public class SettingsWindow : Window, IDisposable
     private void PopStyle()
     {
         ImGui.PopStyleVar(4);
-        ImGui.PopStyleColor(10);
+        ImGui.PopStyleColor(11);
     }
     #endregion
+
+    private void DrawAppearanceSettings()
+    {
+        ImGui.TextColored(Sakura, "主题与字号");
+        ImGui.Spacing();
+
+        string[] themes = { "玻璃水晶", "经典·黑", "经典·白", "经典·青", "经典·蓝", "经典·粉" };
+        int theme = Math.Clamp(_config.Theme, 0, 5);
+        ImGui.TextColored(TextColor, "主题:");
+        ImGui.SameLine();
+        ImGui.PushItemWidth(200);
+        if (ImGui.Combo("##Theme", ref theme, themes, themes.Length))
+            _config.Theme = theme;
+        ImGui.PopItemWidth();
+
+        float scale = _config.FontScale;
+        ImGui.TextColored(TextColor, "字号缩放:");
+        ImGui.SameLine();
+        ImGui.PushItemWidth(200);
+        if (ImGui.SliderFloat("##FontScale", ref scale, 0.8f, 1.6f, "%.2f"))
+            _config.FontScale = scale;
+        ImGui.PopItemWidth();
+
+        ImGui.Spacing();
+        ImGui.Separator();
+        ImGui.Spacing();
+        ImGui.TextColored(SubText, "配色预览:");
+        ImGui.TextColored(TextColor, "正文 123,456 G");
+        ImGui.TextColored(SubText, "次级文字");
+        ImGui.TextColored(Sakura, "标题/强调色");
+        ImGui.TextColored(GoodGreen, "盈利色");
+        ImGui.TextColored(BadRed, "亏损色");
+        ImGui.TextColored(Sky, "信息色");
+    }
 
     private void DrawWageSettings()
     {

@@ -60,6 +60,7 @@ public class FloatBallWindow : Window, IDisposable
 
     public override void Draw()
     {
+        ImGui.SetWindowFontScale(_config.FontScale);
         float S = Math.Clamp(_config.FloatBallSize, 48, 160);
         float k = S / 84f; // 相对基准尺寸的缩放
 
@@ -75,7 +76,10 @@ public class FloatBallWindow : Window, IDisposable
         dl.AddCircleFilled(center + new Vector2(1.5f * k, 2.5f * k), radius, 0x66000000);
 
         // 外圈光环（悬停时变樱花粉加粗）
-        uint ringCol = _hovered ? 0xFFC5B7FFu : 0xCCDDA6C3u;
+        var pal = ThemePalette.Get(_config.Theme);
+        uint ringCol = ImGui.ColorConvertFloat4ToU32(_hovered
+            ? pal.Warn
+            : new Vector4(pal.Accent.X, pal.Accent.Y, pal.Accent.Z, 0.8f));
         dl.AddCircle(center, radius, ringCol, 0, (_hovered ? 3.5f : 2.5f) * k);
 
         // 贴图本体（圆形裁剪好的 PNG）
@@ -103,7 +107,7 @@ public class FloatBallWindow : Window, IDisposable
         var bmin = bc - new Vector2(ts.X / 2 + 6 * k, 10 * k);
         var bmax = bc + new Vector2(ts.X / 2 + 6 * k, 10 * k);
         dl.AddRectFilled(bmin, bmax, 0xEE382840, 9f * k);
-        dl.AddRect(bmin, bmax, 0x88DDA6C3, 9f * k);
+        dl.AddRect(bmin, bmax, ImGui.ColorConvertFloat4ToU32(new Vector4(pal.Accent.X, pal.Accent.Y, pal.Accent.Z, 0.53f)), 9f * k);
         dl.AddText(bc - ts / 2, badgeTextCol, badge);
 
         // 交互热区：拖动移动 / 单击展开 / 滚轮调大小
