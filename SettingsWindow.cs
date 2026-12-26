@@ -578,11 +578,6 @@ public class SettingsWindow : Window, IDisposable
         if (ImGui.Checkbox("掉线保护（本地会话存档，重启/掉线不丢数据）", ref ps)) _config.PersistSession = ps;
 
         ImGui.Spacing();
-        ImGui.TextColored(TextColor, "观测站 keygen.exe 路径:");
-        string kg = _config.SiteKeygenPath;
-        if (UiUtil.InputText("##KeygenPath", ref kg, 260, 200 * U, U)) _config.SiteKeygenPath = kg;
-
-        ImGui.Spacing();
         ImGui.Separator();
         ImGui.Spacing();
         ImGui.TextColored(TextColor, "报表包含项（统计类）");
