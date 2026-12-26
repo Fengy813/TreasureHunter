@@ -71,7 +71,7 @@ public class MainWindow : Window, IDisposable
         return _avatarTex ?? _iconTexture;
     }
 
-    /// <summary>数字文本（明日方舟主题用等宽字体）</summary>
+    /// <summary>数字文本（主题要求时用等宽字体）</summary>
     private void NumText(Vector4 col, string text)
     {
         if (MonoNumbers)
@@ -218,7 +218,7 @@ public class MainWindow : Window, IDisposable
 
         if (BannerStyle == 1)
         {
-            // 明日方舟：平直深色底 + 左侧强调条
+            // 平直风格（保留分支，当前主题未启用）
             dl.AddRectFilled(pos, pos + new Vector2(w, h), ImGui.ColorConvertFloat4ToU32(BannerA), WR);
             dl.AddRectFilled(pos, pos + new Vector2(4 * U, h), ImGui.ColorConvertFloat4ToU32(Sakura));
             dl.AddRect(pos, pos + new Vector2(w, h), ImGui.ColorConvertFloat4ToU32(CardBorder), WR);

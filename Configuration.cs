@@ -30,8 +30,8 @@ public class Configuration
     /// <summary>掉落页只显示特殊掉落物（物品模块配置的）</summary>
     public bool LootOnlySpecial { get; set; } = false;
 
-    /// <summary>主题：0明日方舟 1FF14原生</summary>
-    public int Theme { get; set; } = 0;
+    /// <summary>主题：固定 FF14 原生（保留字段兼容旧配置）</summary>
+    public int Theme { get; set; } = 1;
 
     /// <summary>字号缩放（0.8–1.6）</summary>
     public float FontScale { get; set; } = 1.0f;

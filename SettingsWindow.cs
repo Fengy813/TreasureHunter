@@ -186,13 +186,7 @@ public class SettingsWindow : Window, IDisposable
     private void DrawAppearanceSettings()
     {
         ImGui.TextColored(Sakura, "主题");
-        string[] themes = { "明日方舟", "FF14 原生" };
-        int theme = Math.Clamp(_config.Theme, 0, 1);
-        ImGui.PushItemWidth(200 * U);
-        if (ImGui.Combo("##Theme", ref theme, themes, themes.Length))
-            _config.Theme = theme;
-        ImGui.PopItemWidth();
-        ImGui.TextColored(SubText, "明日方舟：炭黑工业风+警示黄+等宽数字；FF14：深褐金铜+羊皮纸字色");
+        ImGui.TextColored(TextColor, "当前主题：FF14 原生（深褐金铜 + 羊皮纸字色）");
         ImGui.Spacing();
         ImGui.Separator();
         ImGui.Spacing();
