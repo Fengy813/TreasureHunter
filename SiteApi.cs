@@ -35,6 +35,7 @@ public class SiteApi
     private readonly List<UploadEnvelope> _pending = new();
     private DateTime _lastSend = DateTime.MinValue;
     private int _retryAfter;
+    private readonly System.Threading.SemaphoreSlim _flushGate = new(1, 1);
 
     public string Status { get; private set; } = "就绪";
     public string ConnectStatus { get; private set; } = "未测试";
@@ -164,6 +165,10 @@ public class SiteApi
                 if (!System.Text.RegularExpressions.Regex.IsMatch(p.ToString(), "^[0-9A-Fa-f]{8}$"))
                     issues.Add("party_ids 格式非法: " + p);
         }
+        var endReason = b["end_reason"]?.ToString();
+        var validReasons = new[] { "finish", "bottom", "leave", "interrupted", "deep_split", "plugin_unload" };
+        if (!string.IsNullOrEmpty(endReason) && Array.IndexOf(validReasons, endReason) < 0)
+            issues.Add("end_reason 非法: " + endReason);
         if (b["source"] != null) issues.Add("请求体不得带 source");
         foreach (var l in layers ?? new JArray())
         {
@@ -206,7 +211,12 @@ public class SiteApi
             ["door"] = t.mode == "plate" || l.chosen_door == null ? null : new JObject
             {
                 ["chosen"] = l.chosen_door,
-                ["result"] = l.success is bool b ? (b ? "success" : "fail") : "unknown",
+                ["result"] = l.success switch
+                {
+                    TreasureData.DoorResult.Success => "success",
+                    TreasureData.DoorResult.Fail => "fail",
+                    _ => "unknown",
+                },
                 ["guaranteed"] = false,
                 ["time"] = l.door_time,
             },
@@ -242,62 +252,71 @@ public class SiteApi
         if (!UploadAllowed || !_cfg.CrossValidateFull) { Status = "未开启全面交叉验证，停止上传"; return; }
         if (!_cfg.SiteConsentGiven) { Status = "未同意贡献，停止上传"; return; }
         if (Quarantined) { Status = "来源被隔离，已停传"; return; }
-        while (_pending.Count > 0)
+        // 防重入：已有刷新在跑则本次直接返回，避免并发操作 _pending 造成重复发送/越界
+        if (!await _flushGate.WaitAsync(0)) return;
+        try
         {
-            var wait = Math.Max(_retryAfter, 1) - (int)(DateTime.Now - _lastSend).TotalSeconds;
-            if (wait > 0) await Task.Delay(wait * 1000);
-            _retryAfter = 0;
-            _lastSend = DateTime.Now;
-
-            var env = _pending[0];
-            if (env.validation.Count > 0) { Status = "队首校验未过: " + env.validation[0]; return; }
-            try
+            while (_pending.Count > 0)
             {
-                using var req = new HttpRequestMessage(HttpMethod.Post, env.url)
-                {
-                    Content = new StringContent(env.body.ToString(Formatting.None), Encoding.UTF8, "application/json"),
-                };
-                foreach (var h in env.headers)
-                    if (h.Key != "Content-Type") req.Headers.TryAddWithoutValidation(h.Key, h.Value);
-                var resp = await Http.SendAsync(req);
-                var body = await resp.Content.ReadAsStringAsync();
-                var jo = TryParse(body);
-                var status = jo?["status"]?.ToString() ?? "";
+                var wait = Math.Max(_retryAfter, 1) - (int)(DateTime.Now - _lastSend).TotalSeconds;
+                if (wait > 0) await Task.Delay(wait * 1000);
+                _retryAfter = 0;
+                _lastSend = DateTime.Now;
 
-                if (resp.IsSuccessStatusCode && (status == "success" || status == "merged"))
+                var env = _pending[0];
+                if (env.validation.Count > 0) { Status = "队首校验未过: " + env.validation[0]; return; }
+                try
                 {
-                    _pending.RemoveAt(0);
-                    Save();
-                    Status = status == "merged" ? "已按层合并" : $"上传成功（余 {_pending.Count}）";
-                    continue;
-                }
-                if (status == "ignored")
-                {
-                    Quarantined = true;
-                    Status = "来源被停用/隔离，停止上传";
+                    using var req = new HttpRequestMessage(HttpMethod.Post, env.url)
+                    {
+                        Content = new StringContent(env.body.ToString(Formatting.None), Encoding.UTF8, "application/json"),
+                    };
+                    foreach (var h in env.headers)
+                        if (h.Key != "Content-Type") req.Headers.TryAddWithoutValidation(h.Key, h.Value);
+                    var resp = await Http.SendAsync(req);
+                    var body = await resp.Content.ReadAsStringAsync();
+                    var jo = TryParse(body);
+                    var status = jo?["status"]?.ToString() ?? "";
+
+                    if (resp.IsSuccessStatusCode && (status == "success" || status == "merged"))
+                    {
+                        _pending.RemoveAt(0);
+                        Save();
+                        Status = status == "merged" ? "已按层合并" : $"上传成功（余 {_pending.Count}）";
+                        continue;
+                    }
+                    if (status == "ignored")
+                    {
+                        Quarantined = true;
+                        Status = "来源被停用/隔离，停止上传";
+                        return;
+                    }
+                    if ((int)resp.StatusCode == 429)
+                    {
+                        _retryAfter = (int?)resp.Headers.RetryAfter?.Delta?.TotalSeconds ?? 5;
+                        Status = $"限速，{_retryAfter}s 后重试";
+                        return;
+                    }
+                    if ((int)resp.StatusCode == 401 || (int)resp.StatusCode == 403)
+                    {
+                        Status = "密钥被拒(401/403)，停止自动上传";
+                        return;
+                    }
+                    Status = $"上传失败 {(int)resp.StatusCode}: {jo?["message"]}";
                     return;
                 }
-                if ((int)resp.StatusCode == 429)
+                catch (Exception ex)
                 {
-                    _retryAfter = (int?)resp.Headers.RetryAfter?.Delta?.TotalSeconds ?? 5;
-                    Status = $"限速，{_retryAfter}s 后重试";
+                    Status = "上传异常: " + ex.Message;
                     return;
                 }
-                if ((int)resp.StatusCode == 401 || (int)resp.StatusCode == 403)
-                {
-                    Status = "密钥被拒(401/403)，停止自动上传";
-                    return;
-                }
-                Status = $"上传失败 {(int)resp.StatusCode}: {jo?["message"]}";
-                return;
             }
-            catch (Exception ex)
-            {
-                Status = "上传异常: " + ex.Message;
-                return;
-            }
+            Status = _pending.Count == 0 ? "队列已清空" : Status;
         }
-        Status = _pending.Count == 0 ? "队列已清空" : Status;
+        finally
+        {
+            _flushGate.Release();
+        }
     }
 
     private static JObject? TryParse(string s)

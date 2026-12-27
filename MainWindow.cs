@@ -677,7 +677,13 @@ public class MainWindow : Window, IDisposable
                     ImGui.TableNextColumn(); ImGui.Text(string.Join(",", ly.special_monsters.Select(o => o is Dictionary<string, object> d ? $"{d["name"]}x{d["count"]}" : "")));
                     ImGui.TableNextColumn(); ImGui.TextWrapped(string.Join(",", ly.items));
                     ImGui.TableNextColumn(); ImGui.Text(ly.chosen_door ?? "-");
-                    ImGui.TableNextColumn(); ImGui.Text(ly.success == null ? "进行中" : ly.success is bool b ? (b ? "成功" : "失败") : ly.success.ToString()!);
+                    ImGui.TableNextColumn(); ImGui.Text(ly.success switch
+                    {
+                        TreasureData.DoorResult.Pending => "进行中",
+                        TreasureData.DoorResult.Success => "成功",
+                        TreasureData.DoorResult.Fail => "失败",
+                        _ => "未知",
+                    });
                     ImGui.TableNextColumn();
                     if (!ly.cross_ok)
                         ImGui.TextColored(BadRed, string.Join("/", ly.cross_issues));
@@ -778,7 +784,7 @@ public class MainWindow : Window, IDisposable
         {
             var layers = _data.SiteVisibleLayers;
             var cur = layers.Count > 0 ? layers[layers.Count - 1] : null;
-            var mapId = _data.SiteMapType;
+            var mapId = _data.SiteMapId;
             if (cur == null || string.IsNullOrEmpty(mapId))
             {
                 ImGui.TextColored(SubText, "进入选门图后按当前层怪物组合对照全站样本");

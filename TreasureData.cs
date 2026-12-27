@@ -534,6 +534,15 @@ public class TreasureData
     #endregion
 
     #region 观测站对接（对齐 vault-collection-and-upload-spec）
+    /// <summary>选门结算结果（取代 object 混用 bool/string，避免类型脆弱）</summary>
+    public enum DoorResult
+    {
+        Pending = 0,
+        Success = 1,
+        Fail = 2,
+        Unknown = 3,
+    }
+
     [Serializable]
     public class SiteLayer
     {
@@ -545,7 +554,7 @@ public class TreasureData
         public List<string> items = new();
         public string? chosen_door;
         public string? door_time;
-        public object? success;
+        public DoorResult success;
         /// <summary>选门判定来源：roompair/glow/threshold/target/manual（溯源用）</summary>
         public string? door_source;
         public bool transform;
@@ -672,7 +681,7 @@ public class TreasureData
     {
         if (_siteTask == null || _siteLayer == null) return;
         if ((DateTime.Now - _lastAdvanceTime).TotalSeconds < 3) return; // 状态机已先结算
-        if (_siteLayer.success == null)
+        if (_siteLayer.success == DoorResult.Pending)
         {
             if (_siteWaiting && _siteDoors.Count > 0 && _siteLayer.chosen_door == null)
             {
@@ -700,9 +709,9 @@ public class TreasureData
             NoteDir("chat"); NoteRes("chat");
             AdvanceLayer(true);
         }
-        else if (_siteLayer.success is bool b && !b)
+        else if (_siteLayer.success == DoorResult.Fail)
         {
-            _siteLayer.success = "unknown";
+            _siteLayer.success = DoorResult.Unknown;
             _siteLayer.door_source = (_siteLayer.door_source ?? "") + "|conflict";
         }
     }
@@ -710,7 +719,7 @@ public class TreasureData
     /// <summary>门状态翻转/消失=开门：精确到实体定方向与成功</summary>
     public void SiteDoorFlip(ulong id)
     {
-        if (_siteTask == null || _siteLayer == null || _siteLayer.success != null) return;
+        if (_siteTask == null || _siteLayer == null || _siteLayer.success != DoorResult.Pending) return;
         if (!_siteWaiting && _failStart == null) return; // 已结算后的翻转/消失不再换层（修多余空行）
         var dir = RoomPairDir(id);
         if (dir == null && _siteDoors.TryGetValue(id, out var v))
@@ -735,7 +744,7 @@ public class TreasureData
     /// <summary>选门后短窗内陷阱/战斗怪spawn=该扇失败信号</summary>
     public void SiteTrapSignal()
     {
-        if (_siteLayer == null || _siteLayer.chosen_door == null || _siteLayer.success != null) return;
+        if (_siteLayer == null || _siteLayer.chosen_door == null || _siteLayer.success != DoorResult.Pending) return;
         if ((DateTime.Now - _armTime).TotalSeconds > 4) return;
         if (_failStart == null)
         {
@@ -797,12 +806,13 @@ public class TreasureData
         if (_siteLayer == null) return;
         foreach (var o in _siteLayer.special_monsters)
         {
-            if (o is Dictionary<string, object> d && (string)d["name"] == n)
-            {
-                var ids = (List<ulong>)d["ids"];
-                if (!ids.Contains(id)) { ids.Add(id); d["count"] = (int)d["count"] + 1; }
-                return;
-            }
+            if (o is not Dictionary<string, object> d) continue;
+            if (!d.TryGetValue("name", out var nm) || nm as string != n) continue;
+            // 防御：ids/count 可能因反序列化变为 List<long>/long，避免 InvalidCastException
+            if (d.TryGetValue("ids", out var idsObj) && idsObj is List<ulong> ids && !ids.Contains(id))
+                ids.Add(id);
+            d["count"] = Convert.ToInt32(d["count"]) + 1;
+            return;
         }
         _siteLayer.special_monsters.Add(new Dictionary<string, object>
         {
@@ -856,8 +866,19 @@ public class TreasureData
     }
 
     public bool SiteDoorWaiting => _siteWaiting && _siteLayer != null;
+    /// <summary>当前任务层级（tier，如 绿图/G10/G12），仅用于 deep_split 等层级判断</summary>
     public string? SiteMapType => _siteTask?.map_type;
+    /// <summary>当前任务地图 ID（如 G10_DEEP/G10_PLATE），站点 API 全部以此为准</summary>
+    public string? SiteMapId => _siteTask?.map_id;
     public bool SiteModePlate => _siteTask?.mode == "plate";
+
+    /// <summary>更新当前任务队伍 ID（开始时快照 / 队伍变化同步）；无进行中任务则忽略</summary>
+    public void SetPartyIds(List<string> ids)
+    {
+        if (_siteTask == null) return;
+        if (!_siteTask.party_ids.SequenceEqual(ids))
+            _siteTask.party_ids = ids;
+    }
 
     private static string Iso() => DateTime.Now.ToString("yyyy-MM-ddTHH:mm:sszzz");
 
@@ -919,7 +940,7 @@ public class TreasureData
         {
             _siteWaiting = false;
             _siteLayer.chosen_door = null;
-            _siteLayer.success = null;
+            _siteLayer.success = DoorResult.Pending;
             _siteLayer.door_source = null;
         }
         else if (_failStart != null && (now - _failStart.Value).TotalSeconds > 35)
@@ -928,10 +949,10 @@ public class TreasureData
             NoteRes("timeout");
             AdvanceLayer(false, dir); // 35s 无另一扇成功→fail
         }
-        else if (_siteLayer.chosen_door != null && _siteLayer.success == null
+        else if (_siteLayer.chosen_door != null && _siteLayer.success == DoorResult.Pending
                  && (now - _choiceTime).TotalSeconds > 30)
         {
-            _siteLayer.success = "unknown";
+            _siteLayer.success = DoorResult.Unknown;
             NoteRes("timeout");
         }
     }
@@ -997,7 +1018,7 @@ public class TreasureData
         _siteLayer.plate_opened = true;
     }
 
-    private void ResolvePending(bool ok)
+    private void ResolvePending(bool? ok)
     {
         if (_siteLayer != null)
         {
@@ -1006,7 +1027,8 @@ public class TreasureData
             var issues = new List<string>();
             if (_siteLayer.chosen_door != null && _dirSources.Count < 2)
                 warnings.Add("方向单源（已按主采信记录）");
-            if (_siteLayer.success is bool && _resSources.Count < 2)
+            if ((_siteLayer.success == DoorResult.Success || _siteLayer.success == DoorResult.Fail)
+                && _resSources.Count < 2)
                 warnings.Add("结果单源（已按主采信记录）");
             if (_chatOrdinal != 0 && _chatOrdinal != _siteLayer.layer_num)
                 warnings.Add($"层号不符(聊天{_chatOrdinal})");
@@ -1014,7 +1036,8 @@ public class TreasureData
                 warnings.Add("物品无宝箱事件佐证（仍记录）");
             if ((DateTime.Now - _layerStart).TotalSeconds < 3)
                 warnings.Add("层时长偏短");
-            if (_siteLayer.success == null && _siteLayer.chosen_door != null)
+            if (_siteLayer.success == DoorResult.Pending && _siteLayer.chosen_door != null
+                && !ok.HasValue && _failStart == null)
                 issues.Add("结果未决");
             _siteLayer.cross_issues = issues;
             _siteLayer.cross_warnings = warnings;
@@ -1023,7 +1046,7 @@ public class TreasureData
             if (_siteTask!.mode == "plate")
             {
                 if (_siteLayer.plate_opened && _siteLayer.plate_result == null)
-                    _siteLayer.plate_result = ok ? "success" : "fail";
+                    _siteLayer.plate_result = ok == true ? "success" : ok == false ? "fail" : "unknown";
                 _siteLayer.cross_ok = _siteLayer.plate_opened;
                 if (!_siteLayer.plate_opened)
                 {
@@ -1033,8 +1056,13 @@ public class TreasureData
             }
             else
             {
-                if (_siteLayer.chosen_door != null && _siteLayer.success == null)
-                    _siteLayer.success = ok;
+                if (_siteLayer.chosen_door != null && _siteLayer.success == DoorResult.Pending)
+                {
+                    // 结果未决：有明确结算结果则采用；失败确认窗口内出本按 fail；否则 unknown
+                    if (ok.HasValue) _siteLayer.success = ok.Value ? DoorResult.Success : DoorResult.Fail;
+                    else if (_failStart != null) _siteLayer.success = DoorResult.Fail;
+                    else _siteLayer.success = DoorResult.Unknown;
+                }
                 // 有门或有内容即可入本地记录/待传；真正空层仍丢弃
                 _siteLayer.cross_ok = _siteLayer.chosen_door != null
                     || _siteLayer.monsters.Count > 0
@@ -1053,7 +1081,7 @@ public class TreasureData
     public SiteTask? SiteEnd(string reason)
     {
         if (_siteTask == null) return null;
-        ResolvePending(reason == "bottom");
+        ResolvePending(reason == "bottom" ? true : (bool?)null);
         _siteTask.end_time = Iso();
         _siteTask.end_reason = reason;
         var t = _siteTask;

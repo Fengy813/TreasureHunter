@@ -166,11 +166,11 @@ public sealed class Plugin : IDalamudPlugin
             var items = string.Join("、", _data.SiteVisibleLayers.LastOrDefault()?.items ?? new List<string>());
             var advice = "暂无样本建议";
             var cur = _data.SiteVisibleLayers.LastOrDefault();
-            if (cur != null && _data.SiteMapType != null)
+            if (cur != null && _data.SiteMapId != null)
             {
                 var specials = cur.special_monsters.OfType<Dictionary<string, object>>()
                     .Select(d => (name: d["name"].ToString()!, count: Convert.ToInt32(d["count"]))).ToList();
-                var stats = _api.GetDoorStats(_data.SiteMapType, cur.layer_num, cur.monster, specials);
+                var stats = _api.GetDoorStats(_data.SiteMapId, cur.layer_num, cur.monster, specials);
                 if (stats.Count > 0)
                 {
                     var b = stats[0];
@@ -426,10 +426,10 @@ public sealed class Plugin : IDalamudPlugin
     /// <summary>内置副本记录：三通道怪物感知 + 物体表门/目标检测</summary>
     private void RecordDuty()
     {
-        if (!_config.SiteAutoRecord || _data.SiteMapType == null) return;
-        if (_data.SiteMapType != _lastWlMap)
+        if (!_config.SiteAutoRecord || _data.SiteMapId == null) return;
+        if (_data.SiteMapId != _lastWlMap)
         {
-            _lastWlMap = _data.SiteMapType;
+            _lastWlMap = _data.SiteMapId;
             _data.MergeSpecialWhitelist(_api.GetAllowedSpecials(_lastWlMap));
         }
         if ((DateTime.Now - _lastRec).TotalMilliseconds < 200) return;
@@ -512,8 +512,8 @@ public sealed class Plugin : IDalamudPlugin
     /// <summary>同步预测数据并合并站点特殊怪白名单（全地图）</summary>
     public async Task SyncRecommend()
     {
-        await _api.FetchRecommendAsync(_data.SiteMapType);
-        _data.MergeSpecialWhitelist(_api.GetAllowedSpecials(_data.SiteMapType));
+        await _api.FetchRecommendAsync(_data.SiteMapId);
+        _data.MergeSpecialWhitelist(_api.GetAllowedSpecials(_data.SiteMapId));
     }
 
     public PacketObserver Observer => _observer;
@@ -528,7 +528,13 @@ public sealed class Plugin : IDalamudPlugin
         if (t.layers.Count == 0) return;
         t.plugin_version = typeof(Plugin).Assembly.GetName().Version?.ToString() ?? "";
         t.nickname = _config.SiteContributor;
-        // 按规范取全队伍 Entity ID（0-8 位 8 位 hex，与 ACT PartyList 同源）
+        // party_ids 已由每帧 SyncPartySnapshot 维护（开始时快照 + PartyList 变化同步）
+        _api.Enqueue(t);
+    }
+
+    /// <summary>收集当前队伍 Entity ID（自己 + 队员，8位hex，排序去重，≤8）</summary>
+    private List<string> CollectPartyIds()
+    {
         var ids = new HashSet<string>();
         var lp = _objectTable.LocalPlayer;
         if (lp != null) ids.Add(((uint)lp.GameObjectId).ToString("X8"));
@@ -537,8 +543,14 @@ public sealed class Plugin : IDalamudPlugin
             var m = _partyList[i];
             if (m != null) ids.Add(m.EntityId.ToString("X8"));
         }
-        t.party_ids = ids.Take(8).ToList();
-        _api.Enqueue(t);
+        return ids.OrderBy(x => x).Take(8).ToList();
+    }
+
+    /// <summary>队伍快照：任务进行中每帧同步，开始时即快照、PartyList 变化时更新</summary>
+    private void SyncPartySnapshot()
+    {
+        if (_data.SiteMapId == null) return;
+        _data.SetPartyIds(CollectPartyIds());
     }
 
     public void ExportSiteQueue()
@@ -581,7 +593,19 @@ public sealed class Plugin : IDalamudPlugin
             var layers = _data.SiteVisibleLayers.Select(l => new
             {
                 l.layer_num, l.monster, l.monsters, l.special_monsters, l.items,
-                door = new { l.chosen_door, l.door_source, l.success, l.door_time },
+                door = new
+                {
+                    l.chosen_door,
+                    l.door_source,
+                    success = l.success switch
+                    {
+                        TreasureData.DoorResult.Success => "success",
+                        TreasureData.DoorResult.Fail => "fail",
+                        TreasureData.DoorResult.Unknown => "unknown",
+                        _ => "pending",
+                    },
+                    l.door_time,
+                },
                 greed = new { l.greed_item, l.greed_result },
                 l.transform,
             });
@@ -600,7 +624,7 @@ public sealed class Plugin : IDalamudPlugin
                 party,
                 task = new
                 {
-                    map_id = _data.SiteMapType,
+                    map_id = _data.SiteMapId,
                     layers,
                 },
                 pending_count = SitePendingCount,
@@ -887,6 +911,7 @@ public sealed class Plugin : IDalamudPlugin
         _observer.Tick();
         _data.SiteTick(DateTime.Now);
         RecordDuty();
+        SyncPartySnapshot();
         if (_config.PersistSession && (DateTime.Now - _lastSessionSave).TotalSeconds > 15) SaveSession();
         _windowSystem.Draw();
     }
