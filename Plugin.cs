@@ -63,6 +63,7 @@ public sealed class Plugin : IDalamudPlugin
     private uint _lastHoverItem;
     private DateTime _lastHoverAt = DateTime.MinValue;
     private readonly Dictionary<uint, string> _itemNameCache = new();
+    private DateTime _lastDoorAdviceAt = DateTime.MinValue;
 
     // 贴图（嵌入资源）
     private readonly ISharedImmediateTexture _ballTexture;
@@ -449,6 +450,7 @@ public sealed class Plugin : IDalamudPlugin
         {
             _lastWlMap = _data.SiteMapId;
             _data.MergeSpecialWhitelist(_api.GetAllowedSpecials(_lastWlMap));
+            FullSnapshotMonsters(); // 新副本：全量收录在场系统怪，差集不再漏存量怪
         }
         if ((DateTime.Now - _lastRec).TotalMilliseconds < 200) return;
         _lastRec = DateTime.Now;
@@ -524,6 +526,26 @@ public sealed class Plugin : IDalamudPlugin
             if (tgt != null && _data.SiteDoorWaiting && _config.SiteAutoDoor) _data.SiteDoorChosen(tgt.GameObjectId);
         }
         catch (Exception ex) { _log.Debug($"副本记录异常: {ex.Message}"); }
+    }
+
+    /// <summary>进入新副本后第一帧：全量收录当前在场系统 BattleNpc，避免差集漏掉先于插件入场的存量怪</summary>
+    private void FullSnapshotMonsters()
+    {
+        try
+        {
+            foreach (var obj in _objectTable)
+            {
+                if (obj == null) continue;
+                if (obj.ObjectKind != Dalamud.Game.ClientState.Objects.Enums.ObjectKind.BattleNpc) continue;
+                var name = obj.Name.TextValue;
+                if (string.IsNullOrEmpty(name)) continue;
+                if (((uint)obj.GameObjectId >> 28) != 4) continue; // 只收系统刷出的怪（ID 前缀 4）
+                if ((obj.OwnerId >> 28) == 1) continue;             // 排除玩家召唤物
+                if (_data.IsSpecialName(name)) _data.SiteSpecial(name, obj.GameObjectId);
+                else _data.SiteMonsterAny(name, obj.GameObjectId);
+            }
+        }
+        catch (Exception ex) { _log.Debug($"全量怪物快照异常: {ex.Message}"); }
     }
 
     #region 观测站本地待传队列（等接口秘钥后补传）
@@ -721,6 +743,32 @@ public sealed class Plugin : IDalamudPlugin
     {
         if (_config.ForecastChannel == 1) SendParty(text);
         else _chatGui.Print(text);
+    }
+
+    /// <summary>选门等待时：按当前层「怪物组合」查询站点统计，推荐成功率最高的门（10 秒节流）</summary>
+    private void DoorAdviceNotify()
+    {
+        if (!_config.ForecastDisplayEnabled) return;
+        if (_api.Recommend == null) return;
+        if (!_data.SiteDoorWaiting) return;
+        var now = DateTime.Now;
+        if ((now - _lastDoorAdviceAt).TotalSeconds < 10) return;
+        var mapId = _data.SiteMapId;
+        if (string.IsNullOrEmpty(mapId)) return;
+
+        var cur = _data.SiteVisibleLayers.LastOrDefault();
+        if (cur == null) return;
+        var specials = cur.special_monsters.OfType<Dictionary<string, object>>()
+            .Select(d => (name: d["name"].ToString()!, count: Convert.ToInt32(d["count"]))).ToList();
+        var stats = _api.GetDoorStats(mapId, cur.layer_num, cur.monster, specials);
+        if (stats.Count == 0) return;
+
+        var combo = string.IsNullOrEmpty(cur.monster) ? "" : cur.monster;
+        if (specials.Count > 0) combo += (combo.Length > 0 ? "+" : "") + string.Join("+", specials.Select(s => s.name));
+        var top = stats[0];
+        var ranked = string.Join("　", stats.Take(3).Select(s => $"{s.Door}门{s.Rate * 100:F1}%"));
+        SendForecast($"[挖宝会计] 选门建议 第{cur.layer_num}层{(combo.Length > 0 ? $" {combo}" : "")}: {ranked}　样本{top.Total}　置信下界{top.Wilson * 100:F1}%");
+        _lastDoorAdviceAt = now;
     }
 
     #region 会话存档（掉线保护）
@@ -1000,6 +1048,7 @@ public sealed class Plugin : IDalamudPlugin
         _api.Tick();
         _observer.Tick();
         _data.SiteTick(DateTime.Now);
+        DoorAdviceNotify();
         RecordDuty();
         SyncPartySnapshot();
         TrackMapPurchase();

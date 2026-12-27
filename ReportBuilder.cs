@@ -64,6 +64,10 @@ public static class ReportBuilder
             $"图数：{d.MapNum}　绿图：{d.GreenMapNum}　洞数：{d.PortalNum}　底数：{d.BottomNum}"
         };
 
+        // 每张图最终层数连写（纯阿拉伯数字，第一位对应第一张图最终层数）
+        if (d.LayerRuns.Count > 0)
+            lines.Add($"层数：{string.Concat(d.LayerRuns)}");
+
         // 神殿（6.5）
         if (cfg.ReportIncludeTemple && d.TempleNum > 0)
         {

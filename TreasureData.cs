@@ -166,6 +166,9 @@ public class TreasureData
 
     /// <summary>当前魔纹内层数显示</summary>
     public List<string> CurrentPortalFloors { get; set; } = new();
+
+    /// <summary>每张图最终层数（按完成顺序，纯阿拉伯数字连写用于挖宝查询）</summary>
+    public List<int> LayerRuns { get; set; } = new();
     #endregion
 
     #region 事件日志
@@ -183,7 +186,7 @@ public class TreasureData
         RecruitmentText = ""; RecruitmentLeader = "";
         CurrentDungeon = ""; CurrentTier = ""; CurrentIsTemple = false;
         ReachedBottom = ZpBossDown = XmBossDown = ElephantDown = false;
-        CurrentDoorPath.Clear(); CurrentPortalFloors.Clear();
+        CurrentDoorPath.Clear(); CurrentPortalFloors.Clear(); LayerRuns.Clear();
         Events.Clear();
         StartTime = DateTime.Now;
         _accum = TimeSpan.Zero;
@@ -424,6 +427,10 @@ public class TreasureData
 
         EvaluatePortal(); // 副本结束结算最后一个魔纹
 
+        // 记录本张图最终层数（层数计数器：进入副本=1，每次开门+1）
+        if (_siteTask != null)
+            LayerRuns.Add(_siteLayerNum > 0 ? _siteLayerNum : 1);
+
         var summary = $"完成地图数: {MapNum}　绿图: {GreenMapNum}　洞: {PortalNum}　底: {BottomNum}";
         Events.Add(new TreasureEvent { Time = DateTime.Now, Type = TreasureEventType.DutyEnd, Description = summary });
 
@@ -654,7 +661,7 @@ public class TreasureData
         SiteMonsterCore(n, 0);
     }
 
-    /// <summary>普通怪：仅「进层→拿钥匙」窗口内收集；代表怪=首个普通怪</summary>
+    /// <summary>普通怪：全程收集（不受拿钥匙/等待选门限制）；代表怪=首个普通怪</summary>
     public void SiteMonsterAny(string n, ulong id)
     {
         SiteMonsterCore(n, id);
@@ -662,7 +669,7 @@ public class TreasureData
 
     private void SiteMonsterCore(string n, ulong id)
     {
-        if (_siteLayer == null || _siteWaiting) return; // 拿钥匙后停止普通怪收集
+        if (_siteLayer == null) return; // 每只怪都收录
         if (!_siteLayer.monsters.Contains(n)) _siteLayer.monsters.Add(n);
         if (_siteLayer.monster == null)
         {
@@ -700,15 +707,10 @@ public class TreasureData
                 string? dir = null; string src = "threshold";
                 if (nearest != 0 && nd <= 2.0f)
                 {
-                    dir = RoomPairDir(nearest);
-                    if (dir != null) src = "roompair";
+                    dir = DoorDir(nearest);
+                    if (dir != null) src = "door-x";
                 }
                 if (dir == null && _siteGlow != null) { dir = _siteGlow; src = "glow"; }
-                if (dir == null && nearest != 0)
-                {
-                    var x = _siteDoors[nearest].X;
-                    dir = x > 15 ? "右" : x < -15 ? "左" : (x >= -2 && x <= 2 ? "中" : null);
-                }
                 if (dir != null) SitePick(dir, src);
             }
             NoteDir("chat"); NoteRes("chat");
@@ -727,9 +729,7 @@ public class TreasureData
         if (_siteTask == null || _siteLayer == null || _siteLayer.success != DoorResult.Pending) return;
         // 仅忽略「新空层」的旧门翻转（未选门且不在等待选门且无失败窗口）；选门后的翻转仍需处理
         if (!_siteWaiting && _siteLayer.chosen_door == null && _failStart == null) return;
-        var dir = RoomPairDir(id);
-        if (dir == null && _siteDoors.TryGetValue(id, out var v))
-            dir = v.X > 15 ? "右" : v.X < -15 ? "左" : (v.X >= -2 && v.X <= 2 ? "中" : null);
+        var dir = DoorDir(id);
         dir = NormalizeDoor(dir, id);
         if (_failStart != null)
         {
@@ -769,7 +769,7 @@ public class TreasureData
         else
         {
             _trapCount++;
-            var dir = _failedEntity != 0 ? RoomPairDir(_failedEntity) : _siteLayer.chosen_door;
+            var dir = _failedEntity != 0 ? DoorDir(_failedEntity) : _siteLayer.chosen_door;
             NoteRes("trap");
             AdvanceLayer(false, dir); // 两扇都失败→取第一扇失败方向
         }
@@ -784,6 +784,7 @@ public class TreasureData
         ResolvePending(ok);
         _siteLayerNum++;
         _siteLayer = new SiteLayer { layer_num = _siteLayerNum };
+        Events.Add(new TreasureEvent { Time = DateTime.Now, Type = TreasureEventType.FloorReached, Description = $"抵达第{_siteLayerNum}层" });
         _siteWaiting = false;
         _siteGlow = null;
         _siteDoors.Clear();
@@ -798,12 +799,32 @@ public class TreasureData
         _layerStart = DateTime.Now;
     }
 
-    /// <summary>同房间门对：|ΔY|≤5 |ΔZ|≤5 |ΔX|≤80，X差1.5内同门；X最小左/最大右/中间中</summary>
+    /// <summary>门方向：按该扇门 X 坐标符号直判（X&lt;-10 左；-10..10 中；&gt;10 右）</summary>
+    private static string? DoorDirByX(float x)
+    {
+        if (x < -10f) return "左";
+        if (x > 10f) return "右";
+        if (x >= -10f && x <= 10f) return "中";
+        return null;
+    }
+
+    /// <summary>单扇门方向：优先「被选中的那扇门」X 坐标符号，回退同房间门对</summary>
+    private string? DoorDir(ulong id)
+    {
+        if (_siteDoors.TryGetValue(id, out var v))
+        {
+            var d = DoorDirByX(v.X);
+            if (d != null) return d;
+        }
+        return RoomPairDir(id);
+    }
+
+    /// <summary>同房间门对（兜底）：|ΔY|≤5 |ΔZ|≤12 |ΔX|≤80，X差1.5内同门；X最小左/最大右/中间中</summary>
     private string? RoomPairDir(ulong chosen)
     {
         if (!_siteDoors.TryGetValue(chosen, out var c)) return null;
         var group = _siteDoors.Values
-            .Where(v => Math.Abs(v.Y - c.Y) <= 5 && Math.Abs(v.Z - c.Z) <= 5 && Math.Abs(v.X - c.X) <= 80)
+            .Where(v => Math.Abs(v.Y - c.Y) <= 5 && Math.Abs(v.Z - c.Z) <= 12 && Math.Abs(v.X - c.X) <= 80)
             .Select(v => v.X).OrderBy(x => x).ToList();
         var merged = new List<float>();
         foreach (var x in group)
@@ -837,10 +858,8 @@ public class TreasureData
 
     public void SiteDoorCandidate(ulong id, float x, float y, float z)
     {
-        if (_siteWaiting)
-        {
+        if (_siteLayer != null)
             _siteDoors[id] = new Vector3(x, y, z);
-        }
     }
 
     /// <summary>门状态签名变化检测（Plugin 轮询调用）：返回是否翻转</summary>
@@ -862,13 +881,11 @@ public class TreasureData
         if (_doorSig.Remove(id)) SiteDoorFlip(id);
     }
 
-    /// <summary>玩家目标=门实体 → 同房间门对判方向</summary>
+    /// <summary>玩家目标=门实体 → 按被选中门的 X 坐标符号判方向</summary>
     public void SiteDoorChosen(ulong id)
     {
         if (!_siteWaiting || _siteLayer == null) return;
-        var dir = RoomPairDir(id);
-        if (dir == null && _siteDoors.TryGetValue(id, out var v))
-            dir = v.X > 15 ? "右" : v.X < -15 ? "左" : (v.X >= -2 && v.X <= 2 ? "中" : null);
+        var dir = DoorDir(id);
         dir = NormalizeDoor(dir, id);
         if (dir != null) SitePick(dir, "target");
     }
@@ -909,6 +926,7 @@ public class TreasureData
         if (SpecialsByMap.TryGetValue(mapId, out var sp)) foreach (var s in sp) _specialWl.Add(s);
         _siteLayerNum = 1;
         _siteLayer = new SiteLayer { layer_num = 1 };
+        Events.Add(new TreasureEvent { Time = DateTime.Now, Type = TreasureEventType.FloorReached, Description = "抵达第1层" });
         _siteWaiting = false;
         _siteGlow = null;
         _flipTime = DateTime.MinValue;
@@ -963,7 +981,7 @@ public class TreasureData
         }
         else if (_failStart != null && (now - _failStart.Value).TotalSeconds > 35)
         {
-            var dir = _failedEntity != 0 ? RoomPairDir(_failedEntity) : _siteLayer.chosen_door;
+            var dir = _failedEntity != 0 ? DoorDir(_failedEntity) : _siteLayer.chosen_door;
             NoteRes("timeout");
             AdvanceLayer(false, dir); // 35s 无另一扇成功→fail
         }
@@ -1038,6 +1056,7 @@ public class TreasureData
             ResolvePending(true);
             _siteLayerNum++;
             _siteLayer = new SiteLayer { layer_num = _siteLayerNum };
+            Events.Add(new TreasureEvent { Time = DateTime.Now, Type = TreasureEventType.FloorReached, Description = $"抵达第{_siteLayerNum}层" });
         }
         if (_siteLayer == null) { _siteLayerNum = 1; _siteLayer = new SiteLayer { layer_num = 1 }; }
         _siteLayer.plate_opened = true;
