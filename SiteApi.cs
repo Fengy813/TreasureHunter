@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Linq;
 using System.Net.Http;
 using System.Text;
@@ -13,6 +14,7 @@ namespace TreasureHunter;
 /// <summary>
 /// 宝库观测站开放API对接（schema v2 / X-API-Key 通道）
 /// 密钥内嵌混淆存储，不在UI/日志明文展示；来源由密钥绑定，请求体不带 source
+/// 本地队列/导出保存完整请求头+请求体信封，供离线核对与 curl 复跑
 /// </summary>
 public class SiteApi
 {
@@ -22,7 +24,7 @@ public class SiteApi
     private const string UploadUrl = "https://heikadi.top/FF14ds/WBKJ/deep/upload.php";
     private const string RecommendUrl = "https://heikadi.top/FF14ds/WBKJ/deep/recommend.php";
 
-    // XOR(0x5A + i%7) 混淆后的密钥 blob（运行时解码，不落明文）
+    // XOR(0x5A + i%7) 混淆后的密钥 blob（运行时解码，不落明文于UI/仓库）
     private const string ObfKey = "LDMDOD1uVD5vZGpvbQZsYjpvbWdSbjpkaTtnAms5ZDk8aFJsbGU7P2oBam89OzppUWlq";
 
     private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(15) };
@@ -30,15 +32,29 @@ public class SiteApi
     private readonly Configuration _cfg;
     private readonly IPluginLog _log;
     private readonly string _queuePath;
-    private readonly List<TreasureData.SiteTask> _pending = new();
+    private readonly List<UploadEnvelope> _pending = new();
     private DateTime _lastSend = DateTime.MinValue;
     private int _retryAfter;
 
     public string Status { get; private set; } = "就绪";
+    public string ConnectStatus { get; private set; } = "未测试";
     public bool Quarantined { get; private set; }
     public JObject? Recommend { get; private set; }
     public string DataVersion { get; private set; } = "";
     public int PendingCount => _pending.Count;
+    public IReadOnlyList<string> LastValidation { get; private set; } = new List<string>();
+
+    /// <summary>完整请求信封（本地留存/导出用）</summary>
+    [Serializable]
+    public class UploadEnvelope
+    {
+        public string url = UploadUrl;
+        public string method = "POST";
+        public Dictionary<string, string> headers = new();
+        public JObject body = new();
+        public List<string> validation = new();
+        public string created = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss");
+    }
 
     public SiteApi(Configuration cfg, IPluginLog log, string configDir)
     {
@@ -58,13 +74,13 @@ public class SiteApi
     private static string SourceVersion =>
         typeof(SiteApi).Assembly.GetName().Version?.ToString() ?? "1.0.0";
 
-    #region 队列
+    #region 队列（信封持久化）
     private void Load()
     {
         try
         {
             if (System.IO.File.Exists(_queuePath))
-                _pending.AddRange(JsonConvert.DeserializeObject<List<TreasureData.SiteTask>>(
+                _pending.AddRange(JsonConvert.DeserializeObject<List<UploadEnvelope>>(
                     System.IO.File.ReadAllText(_queuePath)) ?? new());
         }
         catch (Exception ex) { _log.Debug($"待传队列读取失败: {ex.Message}"); }
@@ -72,16 +88,19 @@ public class SiteApi
 
     private void Save()
     {
-        try { System.IO.File.WriteAllText(_queuePath, JsonConvert.SerializeObject(_pending)); }
+        try { System.IO.File.WriteAllText(_queuePath, JsonConvert.SerializeObject(_pending, Formatting.Indented)); }
         catch (Exception ex) { _log.Debug($"待传队列保存失败: {ex.Message}"); }
     }
 
     public void Enqueue(TreasureData.SiteTask t)
     {
-        _pending.Add(t);
+        var env = BuildEnvelope(t);
+        _pending.Add(env);
         Save();
+        LastValidation = env.validation;
         if (!UploadAllowed) { Status = "测试期禁止上传，仅本地暂存"; return; }
         if (!_cfg.SiteConsentGiven) { Status = "未同意贡献，仅本地暂存"; return; }
+        if (env.validation.Count > 0) { Status = "校验未过，暂不上传: " + env.validation[0]; return; }
         if (_cfg.SiteUploadEnabled && !Quarantined) _ = FlushAsync();
     }
 
@@ -92,6 +111,129 @@ public class SiteApi
     }
 
     public string ExportJson() => JsonConvert.SerializeObject(_pending, Formatting.Indented);
+    #endregion
+
+    #region 请求组装与规范校验
+    /// <summary>组装完整请求信封（头+体），密钥仅存在于本地文件</summary>
+    public UploadEnvelope BuildEnvelope(TreasureData.SiteTask t)
+    {
+        var body = BuildPayload(t);
+        var env = new UploadEnvelope
+        {
+            headers = new Dictionary<string, string>
+            {
+                ["Content-Type"] = "application/json; charset=utf-8",
+                ["X-API-Key"] = Key(),
+                ["X-Source-Version"] = SourceVersion,
+                ["User-Agent"] = $"TreasureHunter/{SourceVersion}",
+            },
+            body = JObject.Parse(body),
+        };
+        env.validation = Validate(env.body);
+        return env;
+    }
+
+    /// <summary>对照 open-upload-api / vault 规范逐条校验</summary>
+    public static List<string> Validate(JObject b)
+    {
+        var issues = new List<string>();
+        if ((int?)b["schema"] != 2) issues.Add("schema 必须为 2");
+        var mapId = b["map_id"]?.ToString() ?? "";
+        var known = new Dictionary<string, (string mode, int doors)>
+        {
+            ["G8"] = ("door", 2), ["G10"] = ("door", 2), ["G10_DEEP"] = ("door", 3),
+            ["G10_PLATE"] = ("plate", 0), ["G12"] = ("door", 2), ["G12_PLATE"] = ("plate", 0),
+            ["G14"] = ("door", 2), ["G15"] = ("plate", 0), ["G17"] = ("door", 2), ["G18"] = ("plate", 0),
+        };
+        if (!known.TryGetValue(mapId, out var reg)) issues.Add("未知 map_id: " + mapId);
+        else
+        {
+            if (b["mode"]?.ToString() != reg.mode) issues.Add("mode 与注册表不符");
+            if ((int?)b["door_count"] != reg.doors) issues.Add("door_count 与注册表不符");
+        }
+        if (string.IsNullOrEmpty(b["start_time"]?.ToString())) issues.Add("缺 start_time");
+        else if (!DateTimeOffset.TryParse(b["start_time"]!.ToString(), out _)) issues.Add("start_time 非 ISO8601");
+        var layers = b["layers"] as JArray;
+        if (layers == null || layers.Count == 0) issues.Add("无有效层");
+        else if (layers.Count > 50) issues.Add("层数超过50");
+        var party = b["party_ids"] as JArray;
+        if (party != null)
+        {
+            if (party.Count > 8) issues.Add("party_ids 超过8");
+            foreach (var p in party)
+                if (!System.Text.RegularExpressions.Regex.IsMatch(p.ToString(), "^[0-9A-Fa-f]{8}$"))
+                    issues.Add("party_ids 格式非法: " + p);
+        }
+        if (b["source"] != null) issues.Add("请求体不得带 source");
+        foreach (var l in layers ?? new JArray())
+        {
+            var door = l["door"] as JObject;
+            if (door != null)
+            {
+                var chosen = door["chosen"]?.ToString();
+                var allow = reg.doors == 3 ? new[] { "左", "中", "右" } : new[] { "左", "右" };
+                if (chosen != null && !allow.Contains(chosen)) issues.Add($"层{l["layer_num"]} door.chosen 非法: {chosen}");
+                var res = door["result"]?.ToString();
+                if (res != null && res != "success" && res != "fail" && res != "unknown") issues.Add("door.result 非法");
+                if ((bool?)door["guaranteed"] != false) issues.Add("door.guaranteed 必须 false");
+            }
+            if (reg.mode == "plate" && l["door"] != null && l["door"]!.Type != JTokenType.Null) issues.Add("plate 图门字段须清空");
+        }
+        var size = Encoding.UTF8.GetByteCount(b.ToString(Formatting.None));
+        if (size > 1024 * 1024) issues.Add("请求体超过1MB");
+        return issues;
+    }
+
+    /// <summary>组装 schema v2 请求体（严格字段集）</summary>
+    public string BuildPayload(TreasureData.SiteTask t)
+    {
+        var layers = t.layers.Take(50).Select(l => new JObject
+        {
+            ["layer_num"] = l.layer_num,
+            ["monster"] = l.monster,
+            ["monsters"] = new JArray(l.monsters),
+            ["monster_id"] = l.monster_id,
+            ["special_monsters"] = new JArray(l.special_monsters.Select(o =>
+            {
+                var d = o as Dictionary<string, object>;
+                return new JObject
+                {
+                    ["name"] = d?["name"]?.ToString() ?? "",
+                    ["count"] = d != null && d.TryGetValue("count", out var c) ? Math.Max(1, Convert.ToInt32(c)) : 1,
+                };
+            })),
+            ["items"] = new JArray(l.items),
+            ["door"] = t.mode == "plate" || l.chosen_door == null ? null : new JObject
+            {
+                ["chosen"] = l.chosen_door,
+                ["result"] = l.success is bool b ? (b ? "success" : "fail") : "unknown",
+                ["guaranteed"] = false,
+                ["time"] = l.door_time,
+            },
+            ["plate"] = t.mode == "plate" ? new JObject
+            {
+                ["opened"] = l.plate_opened,
+                ["result"] = l.plate_result ?? "unknown",
+                ["rule_id"] = l.plate_rule,
+            } : null,
+            ["transform"] = l.transform,
+        });
+        var root = new JObject
+        {
+            ["schema"] = 2,
+            ["map_id"] = t.map_id,
+            ["zone_name"] = t.zone_name,
+            ["mode"] = t.mode,
+            ["door_count"] = t.door_count,
+            ["start_time"] = t.start_time,
+            ["end_time"] = t.end_time,
+            ["end_reason"] = t.end_reason,
+            ["contributor"] = string.IsNullOrWhiteSpace(_cfg.SiteContributor) ? "匿名" : _cfg.SiteContributor,
+            ["party_ids"] = new JArray(t.party_ids),
+            ["layers"] = new JArray(layers),
+        };
+        return root.ToString(Formatting.None);
+    }
     #endregion
 
     #region 上传
@@ -107,17 +249,16 @@ public class SiteApi
             _retryAfter = 0;
             _lastSend = DateTime.Now;
 
-            var task = _pending[0];
+            var env = _pending[0];
+            if (env.validation.Count > 0) { Status = "队首校验未过: " + env.validation[0]; return; }
             try
             {
-                var payload = BuildPayload(task);
-                using var req = new HttpRequestMessage(HttpMethod.Post, UploadUrl)
+                using var req = new HttpRequestMessage(HttpMethod.Post, env.url)
                 {
-                    Content = new StringContent(payload, Encoding.UTF8, "application/json"),
+                    Content = new StringContent(env.body.ToString(Formatting.None), Encoding.UTF8, "application/json"),
                 };
-                req.Headers.Add("X-API-Key", Key());
-                req.Headers.Add("X-Source-Version", SourceVersion);
-                req.Headers.Add("User-Agent", $"TreasureHunter/{SourceVersion}");
+                foreach (var h in env.headers)
+                    if (h.Key != "Content-Type") req.Headers.TryAddWithoutValidation(h.Key, h.Value);
                 var resp = await Http.SendAsync(req);
                 var body = await resp.Content.ReadAsStringAsync();
                 var jo = TryParse(body);
@@ -163,62 +304,30 @@ public class SiteApi
     {
         try { return JObject.Parse(s); } catch { return null; }
     }
-
-    /// <summary>组装 schema v2 请求体</summary>
-    public string BuildPayload(TreasureData.SiteTask t)
-    {
-        var layers = t.layers.Select(l => new JObject
-        {
-            ["layer_num"] = l.layer_num,
-            ["monster"] = l.monster,
-            ["monsters"] = new JArray(l.monsters),
-            ["monster_id"] = l.monster_id,
-            ["special_monsters"] = new JArray(l.special_monsters.Select(o =>
-            {
-                var d = o as Dictionary<string, object>;
-                return new JObject
-                {
-                    ["name"] = d?["name"]?.ToString() ?? "",
-                    ["count"] = d != null && d.TryGetValue("count", out var c) ? Convert.ToInt32(c) : 1,
-                };
-            })),
-            ["items"] = new JArray(l.items),
-            ["door"] = t.mode == "plate" || l.chosen_door == null ? null : new JObject
-            {
-                ["chosen"] = l.chosen_door,
-                ["result"] = l.success is bool b ? (b ? "success" : "fail") : "unknown",
-                ["guaranteed"] = false,
-                ["time"] = l.door_time,
-            },
-            ["plate"] = t.mode == "plate" ? new JObject
-            {
-                ["opened"] = l.plate_opened,
-                ["result"] = l.plate_result ?? "unknown",
-                ["rule_id"] = l.plate_rule,
-            } : null,
-            ["transform"] = l.transform,
-            ["greed_item"] = l.greed_item,
-            ["greed_result"] = l.greed_result,
-        });
-        var root = new JObject
-        {
-            ["schema"] = 2,
-            ["map_id"] = t.map_id,
-            ["zone_name"] = t.zone_name,
-            ["mode"] = t.mode,
-            ["door_count"] = t.door_count,
-            ["start_time"] = t.start_time,
-            ["end_time"] = t.end_time,
-            ["end_reason"] = t.end_reason,
-            ["contributor"] = string.IsNullOrWhiteSpace(_cfg.SiteContributor) ? "匿名" : _cfg.SiteContributor,
-            ["party_ids"] = new JArray(t.party_ids),
-            ["layers"] = new JArray(layers),
-        };
-        return root.ToString(Formatting.None);
-    }
     #endregion
 
-    #region 预测数据读取与建议
+    #region 连通性测试与预测读取
+    /// <summary>只读连通性测试（不受上传硬锁影响）</summary>
+    public async Task TestConnectAsync()
+    {
+        var sw = Stopwatch.StartNew();
+        try
+        {
+            using var req = new HttpRequestMessage(HttpMethod.Get, RecommendUrl + "?map=G10");
+            req.Headers.Add("X-API-Key", Key());
+            var resp = await Http.SendAsync(req);
+            sw.Stop();
+            ConnectStatus = $"HTTP {(int)resp.StatusCode}　{sw.ElapsedMilliseconds}ms　" +
+                ((int)resp.StatusCode == 200 ? "通道通畅" :
+                 (int)resp.StatusCode == 403 ? "密钥被拒/来源隔离" : "异常状态");
+        }
+        catch (Exception ex)
+        {
+            sw.Stop();
+            ConnectStatus = "连接失败: " + ex.Message;
+        }
+    }
+
     public async Task FetchRecommendAsync(string? mapId = null)
     {
         try
@@ -240,7 +349,6 @@ public class SiteApi
 
     public record DoorStat(string Door, int Total, int Success, double Rate, double Wilson);
 
-    /// <summary>当前层组合→各门统计；combo 缺失回退 overall_doors</summary>
     public List<DoorStat> GetDoorStats(string mapId, int layer, string? monster, List<(string name, int count)> specials)
     {
         var empty = new List<DoorStat>();
@@ -255,7 +363,8 @@ public class SiteApi
             var norm = specials.OrderBy(s => s.name).Select(s => new JObject { ["name"] = s.name, ["count"] = s.count });
             var comboKey = monster + "|" + JsonConvert.SerializeObject(norm, Formatting.None);
             var combos = ly["combos"] as JObject;
-            doors = (combos?[comboKey] as JObject)?["doors"] as JObject;
+            doors = (combos?[comboKey] as JObject)?["doors"] as JObject
+                    ?? (combos?[monster] as JObject)?["doors"] as JObject;
         }
         doors ??= ly["overall_doors"] as JObject;
         if (doors == null) return empty;
@@ -263,8 +372,8 @@ public class SiteApi
         var list = new List<DoorStat>();
         foreach (var p in doors.Properties())
         {
-            var t = (int?)p.Value["total"] ?? 0;
-            var s = (int?)p.Value["success"] ?? 0;
+            var t = (int?)p.Value["n"] ?? (int?)p.Value["total"] ?? 0;
+            var s = (int?)p.Value["wins"] ?? (int?)p.Value["success"] ?? 0;
             if (t <= 0) continue;
             var rate = (double)s / t;
             list.Add(new DoorStat(p.Name, t, s, rate, Wilson(s, t)));
@@ -272,7 +381,6 @@ public class SiteApi
         return list.OrderByDescending(d => d.Wilson).ThenByDescending(d => d.Total).ToList();
     }
 
-    /// <summary>Wilson 置信下界（95%），防小样本误判</summary>
     private static double Wilson(int s, int n)
     {
         if (n == 0) return 0;

@@ -766,66 +766,6 @@ public class MainWindow : Window, IDisposable
     #region 骰子
     private void DrawObservatory()
     {
-        bool up = _config.SiteUploadEnabled;
-        ImGui.BeginDisabled(!SiteApi.UploadAllowed);
-        if (ImGui.Checkbox("自动上传（出本即传；关闭=手动模式）", ref up)) _config.SiteUploadEnabled = up;
-        ImGui.EndDisabled();
-        if (!SiteApi.UploadAllowed)
-            ImGui.TextColored(Butter, "测试期：上传已硬锁，仅本地暂存/导出供标定");
-        bool consent = _config.SiteConsentGiven;
-        if (ImGui.Checkbox("我同意贡献数据到观测站（上传前置）", ref consent)) _config.SiteConsentGiven = consent;
-        bool single = _config.SiteSinglePlayerMode;
-        if (ImGui.Checkbox("单人模式（同时收个人战利品）", ref single)) _config.SiteSinglePlayerMode = single;
-        bool ad = _config.SiteAutoDoor;
-        if (ImGui.Checkbox("选门自动判定（目标/最近门候选）", ref ad)) _config.SiteAutoDoor = ad;
-        string nick = _config.SiteContributor;
-        if (UiUtil.InputText("贡献者昵称##siteNick", ref nick, 40, 120 * U, U)) _config.SiteContributor = nick;
-        ImGui.TextColored(SubText, $"状态: {_plugin.Api.Status}　待传: {_plugin.SitePendingCount}");
-        ImGui.TextColored(SubText, "监控=聊天日志(层边界/钥匙/开门/roll/强欲)+对象表(怪物/门候选)；层归属以开门日志为准");
-        ImGui.Spacing();
-        DrawCard("包级只读观察（实验·安全优先）", () =>
-        {
-            ImGui.TextColored(BadRed, "第三方注入/钩子存在违反用户协议的风险，无法保证零封号；仅只读、不改包不发包。启用即视为知情同意。");
-            bool consent = _config.PacketObserveConsent;
-            if (ImGui.Checkbox("我已了解风险并同意（版本变化自动停用）", ref consent)) _config.PacketObserveConsent = consent;
-            bool en = _config.PacketObserveEnabled;
-            if (ImGui.Checkbox("启用只读观察", ref en)) _config.PacketObserveEnabled = en;
-            bool raw = _config.PacketRawCapture;
-            if (ImGui.Checkbox("原始包落盘校准（packet_capture.jsonl）", ref raw)) _config.PacketRawCapture = raw;
-            ImGui.TextColored(SubText, $"状态: {_plugin.Observer.Status}　捕获: {_plugin.Observer.Captured}");
-            ImGui.TextColored(SubText, "原始数据仅供校准对照，不直接改写统计；正确性由聊天+对象表共识保证");
-        });
-        ImGui.BeginDisabled(!SiteApi.UploadAllowed);
-        if (UiUtil.Button($"手动上传待传({_plugin.SitePendingCount})", U)) _ = _plugin.Api.FlushAsync();
-        ImGui.EndDisabled();
-        ImGui.SameLine();
-        if (UiUtil.Button("同步预测数据", U)) _ = _plugin.Api.FetchRecommendAsync(_data.SiteMapType);
-        ImGui.SameLine();
-        if (UiUtil.Button("打开观测站网站", U)) _plugin.OpenObservatory();
-        ImGui.Spacing();
-            if (UiUtil.Button("导出待传JSON", U)) _plugin.ExportSiteQueue();
-            ImGui.SameLine();
-            if (UiUtil.Button("打开导出目录", U)) _plugin.OpenExportFolder();
-            ImGui.SameLine();
-            if (UiUtil.Button("清空队列", U)) _plugin.ClearSiteQueue();
-            ImGui.Spacing();
-            if (UiUtil.Button("导出采集自检报告", U)) _plugin.ExportSelfCheck();
-            ImGui.SameLine();
-            ImGui.TextColored(SubText, "证据链=逐层判定+聊天时间线+队伍ID快照+包计数");
-        ImGui.Spacing();
-
-        if (_data.SiteDoorWaiting)
-        {
-            DrawCard("当前层选门（手动覆盖）", () =>
-            {
-                if (UiUtil.Button("左", U)) _data.SitePick("左");
-                ImGui.SameLine();
-                if (UiUtil.Button("中", U)) _data.SitePick("中");
-                ImGui.SameLine();
-                if (UiUtil.Button("右", U)) _data.SitePick("右");
-            });
-        }
-
         DrawCard("本站样本选门建议", () =>
         {
             var layers = _data.SiteVisibleLayers;
@@ -866,6 +806,80 @@ public class MainWindow : Window, IDisposable
                 ImGui.EndTable();
             }
         });
+        ImGui.Spacing();
+
+        bool up = _config.SiteUploadEnabled;
+        ImGui.BeginDisabled(!SiteApi.UploadAllowed);
+        if (ImGui.Checkbox("自动上传（出本即传；关闭=手动模式）", ref up)) _config.SiteUploadEnabled = up;
+        ImGui.EndDisabled();
+        if (!SiteApi.UploadAllowed)
+            ImGui.TextColored(Butter, "测试期：上传已硬锁，仅本地暂存/导出供标定");
+        bool consent = _config.SiteConsentGiven;
+        if (ImGui.Checkbox("我同意贡献数据到观测站（上传前置）", ref consent)) _config.SiteConsentGiven = consent;
+        bool single = _config.SiteSinglePlayerMode;
+        if (ImGui.Checkbox("单人模式（同时收个人战利品）", ref single)) _config.SiteSinglePlayerMode = single;
+        bool ad = _config.SiteAutoDoor;
+        if (ImGui.Checkbox("选门自动判定（目标/最近门候选）", ref ad)) _config.SiteAutoDoor = ad;
+        bool cf = _config.CofferAutoParty;
+        if (ImGui.Checkbox("开启宝箱后自动发送小队", ref cf)) _config.CofferAutoParty = cf;
+        string ct = _config.CofferPartyText;
+        if (UiUtil.InputText("宝箱语句##coffer({items})", ref ct, 120, 200 * U, U)) _config.CofferPartyText = ct;
+        string nick = _config.SiteContributor;
+        if (UiUtil.InputText("贡献者昵称##siteNick", ref nick, 40, 120 * U, U)) _config.SiteContributor = nick;
+        ImGui.TextColored(SubText, $"状态: {_plugin.Api.Status}　待传: {_plugin.SitePendingCount}");
+        ImGui.TextColored(SubText, $"连通: {_plugin.Api.ConnectStatus}");
+        if (_plugin.Api.LastValidation.Count > 0)
+            ImGui.TextColored(BadRed, "规范校验: " + string.Join("；", _plugin.Api.LastValidation));
+        else
+            ImGui.TextColored(GoodGreen, "规范校验: 通过（schema2/注册表/字段/限额）");
+        ImGui.TextColored(SubText, "监控=聊天日志(层边界/钥匙/开门/战利品/强欲/宝箱)+对象表(怪物/门候选)；层归属以开门日志为准");
+        ImGui.Spacing();
+        if (UiUtil.Button("连接测试", U)) _ = _plugin.Api.TestConnectAsync();
+        ImGui.SameLine();
+        if (UiUtil.Button("同步预测数据", U)) _ = _plugin.Api.FetchRecommendAsync(_data.SiteMapType);
+        ImGui.SameLine();
+        if (UiUtil.Button("打开观测站网站", U)) _plugin.OpenObservatory();
+        ImGui.Spacing();
+        ImGui.BeginDisabled(!SiteApi.UploadAllowed);
+        if (UiUtil.Button($"手动上传待传({_plugin.SitePendingCount})", U)) _ = _plugin.Api.FlushAsync();
+        ImGui.EndDisabled();
+        ImGui.SameLine();
+        if (UiUtil.Button("导出待传JSON", U)) _plugin.ExportSiteQueue();
+        ImGui.SameLine();
+        if (UiUtil.Button("打开导出目录", U)) _plugin.OpenExportFolder();
+        ImGui.SameLine();
+        if (UiUtil.Button("清空队列", U)) _plugin.ClearSiteQueue();
+        ImGui.Spacing();
+        if (UiUtil.Button("导出采集自检报告", U)) _plugin.ExportSelfCheck();
+        ImGui.SameLine();
+        ImGui.TextColored(SubText, "证据链=逐层判定+聊天时间线+队伍ID快照+完整请求信封");
+        ImGui.Spacing();
+        DrawCard("包级只读观察（实验·安全优先）", () =>
+        {
+            ImGui.TextColored(BadRed, "第三方注入/钩子存在违反用户协议的风险，无法保证零封号；仅只读、不改包不发包。启用即视为知情同意。");
+            bool pconsent = _config.PacketObserveConsent;
+            if (ImGui.Checkbox("我已了解风险并同意（版本变化自动停用）", ref pconsent)) _config.PacketObserveConsent = pconsent;
+            bool en = _config.PacketObserveEnabled;
+            if (ImGui.Checkbox("启用只读观察", ref en)) _config.PacketObserveEnabled = en;
+            bool raw = _config.PacketRawCapture;
+            if (ImGui.Checkbox("原始包落盘校准（packet_capture.jsonl）", ref raw)) _config.PacketRawCapture = raw;
+            bool calib = _config.CalibCapture;
+            if (ImGui.Checkbox("标定快照：物体差分落盘（object_capture.jsonl）", ref calib)) _config.CalibCapture = calib;
+            ImGui.TextColored(SubText, $"状态: {_plugin.Observer.Status}　捕获: {_plugin.Observer.Captured}");
+            ImGui.TextColored(SubText, "原始数据仅供校准对照，不直接改写统计；正确性由聊天+对象表共识保证");
+        });
+
+        if (_data.SiteDoorWaiting)
+        {
+            DrawCard("当前层选门（手动覆盖）", () =>
+            {
+                if (UiUtil.Button("左", U)) _data.SitePick("左");
+                ImGui.SameLine();
+                if (UiUtil.Button("中", U)) _data.SitePick("中");
+                ImGui.SameLine();
+                if (UiUtil.Button("右", U)) _data.SitePick("右");
+            });
+        }
     }
 
     private void DrawDice()

@@ -379,11 +379,15 @@ public class TreasureData
     {
         get
         {
-            var l = new List<SiteLayer>(_siteTask?.layers ?? new List<SiteLayer>());
+            var task = _siteTask ?? _lastSiteTask;
+            var l = new List<SiteLayer>(task?.layers ?? new List<SiteLayer>());
             if (_siteLayer != null) l.Add(_siteLayer);
             return l;
         }
     }
+
+    /// <summary>最近一次完成的任务（供本次副本记录回看与自检信封）</summary>
+    public SiteTask? SiteLastTask => _lastSiteTask;
 
     /// <summary>boss击倒（各层选门/转盘下底 + 额外怪成功）</summary>
     public void BossDefeated(string tier, bool isZp, bool isElephant)
@@ -565,6 +569,7 @@ public class TreasureData
     }
 
     private SiteTask? _siteTask;
+    private SiteTask? _lastSiteTask;
     private SiteLayer? _siteLayer;
     private bool _siteWaiting;
     private string? _siteGlow;
@@ -572,6 +577,13 @@ public class TreasureData
     private readonly Dictionary<ulong, Vector3> _siteDoors = new();
     private DateTime _keyTime;
     private DateTime _choiceTime;
+    private ulong _chosenEntity;
+    private DateTime _armTime;
+    private DateTime? _failStart;
+    private ulong _failedEntity;
+    private int _trapCount;
+    private DateTime _lastAdvanceTime = DateTime.MinValue;
+    private readonly Dictionary<ulong, uint> _doorSig = new();
     private string? _lastLootName;
     private DateTime _lastLootTime;
 
@@ -614,40 +626,104 @@ public class TreasureData
         if (_siteLayer != null) _siteLayer.transform = true;
     }
 
-    /// <summary>开门瞬间判方向（同房间门对→发光兜底→旧阈值），并以上层成功换层</summary>
+    /// <summary>开门聊天=交叉校验/兜底：状态机已结算则忽略；冲突→unknown</summary>
     public void SiteDoorOpened(float px, float py, float pz)
     {
         if (_siteTask == null || _siteLayer == null) return;
-        if (_siteWaiting && _siteDoors.Count > 0 && _siteLayer.chosen_door == null)
+        if ((DateTime.Now - _lastAdvanceTime).TotalSeconds < 3) return; // 状态机已先结算
+        if (_siteLayer.success == null)
         {
-            var p = new Vector3(px, py, pz);
-            ulong nearest = 0; float nd = float.MaxValue;
-            foreach (var kv in _siteDoors)
+            if (_siteWaiting && _siteDoors.Count > 0 && _siteLayer.chosen_door == null)
             {
-                var d = Vector3.Distance(kv.Value, p);
-                if (d < nd) { nd = d; nearest = kv.Key; }
+                var p = new Vector3(px, py, pz);
+                ulong nearest = 0; float nd = float.MaxValue;
+                foreach (var kv in _siteDoors)
+                {
+                    var d = Vector3.Distance(kv.Value, p);
+                    if (d < nd) { nd = d; nearest = kv.Key; }
+                }
+                string? dir = null; string src = "threshold";
+                if (nearest != 0 && nd <= 2.0f)
+                {
+                    dir = RoomPairDir(nearest);
+                    if (dir != null) src = "roompair";
+                }
+                if (dir == null && _siteGlow != null) { dir = _siteGlow; src = "glow"; }
+                if (dir == null && nearest != 0)
+                {
+                    var x = _siteDoors[nearest].X;
+                    dir = x > 15 ? "右" : x < -15 ? "左" : (x >= -2 && x <= 2 ? "中" : null);
+                }
+                if (dir != null) SitePick(dir, src);
             }
-            string? dir = null; string src = "threshold";
-            if (nearest != 0 && nd <= 2.0f)
-            {
-                dir = RoomPairDir(nearest);
-                if (dir != null) src = "roompair";
-            }
-            if (dir == null && _siteGlow != null) { dir = _siteGlow; src = "glow"; }
-            if (dir == null && nearest != 0)
-            {
-                var x = _siteDoors[nearest].X;
-                dir = x > 15 ? "右" : x < -15 ? "左" : (x >= -2 && x <= 2 ? "中" : null);
-            }
-            if (dir != null) SitePick(dir, src);
+            AdvanceLayer(true);
         }
+        else if (_siteLayer.success is bool b && !b)
+        {
+            _siteLayer.success = "unknown";
+            _siteLayer.door_source = (_siteLayer.door_source ?? "") + "|conflict";
+        }
+    }
+
+    /// <summary>门状态翻转/消失=开门：精确到实体定方向与成功</summary>
+    public void SiteDoorFlip(ulong id)
+    {
+        if (_siteTask == null || _siteLayer == null || _siteLayer.success != null) return;
+        var dir = RoomPairDir(id);
+        if (dir == null && _siteDoors.TryGetValue(id, out var v))
+            dir = v.X > 15 ? "右" : v.X < -15 ? "左" : (v.X >= -2 && v.X <= 2 ? "中" : null);
+        if (_failStart != null)
+        {
+            if (id == _failedEntity) return; // 已失败的那扇再动不算
+            AdvanceLayer(true, dir);        // 另一扇成功→取成功方向
+            return;
+        }
+        if (_siteLayer.chosen_door == null && dir != null)
+        {
+            _siteLayer.chosen_door = dir;
+            _siteLayer.door_source = "state";
+            _chosenEntity = id;
+        }
+        AdvanceLayer(true, dir);
+    }
+
+    /// <summary>选门后短窗内陷阱/战斗怪spawn=该扇失败信号</summary>
+    public void SiteTrapSignal()
+    {
+        if (_siteLayer == null || _siteLayer.chosen_door == null || _siteLayer.success != null) return;
+        if ((DateTime.Now - _armTime).TotalSeconds > 4) return;
+        if (_failStart == null)
+        {
+            _failStart = DateTime.Now;
+            _failedEntity = _chosenEntity;
+            _trapCount = 1;
+        }
+        else
+        {
+            _trapCount++;
+            var dir = _failedEntity != 0 ? RoomPairDir(_failedEntity) : _siteLayer.chosen_door;
+            AdvanceLayer(false, dir); // 两扇都失败→取第一扇失败方向
+        }
+    }
+
+    /// <summary>结算换层（统一重置门状态机）</summary>
+    private void AdvanceLayer(bool ok, string? dir = null)
+    {
+        if (_siteLayer == null) return;
+        if (dir != null) _siteLayer.chosen_door = dir;
         if (_greedPending) { _siteLayer.greed_result = "fail"; _greedPending = false; }
-        ResolvePending(true);
+        ResolvePending(ok);
         _siteLayerNum++;
         _siteLayer = new SiteLayer { layer_num = _siteLayerNum };
         _siteWaiting = false;
         _siteGlow = null;
         _siteDoors.Clear();
+        _doorSig.Clear();
+        _chosenEntity = 0;
+        _failStart = null;
+        _failedEntity = 0;
+        _trapCount = 0;
+        _lastAdvanceTime = DateTime.Now;
     }
 
     /// <summary>同房间门对：|ΔY|≤5 |ΔZ|≤5 |ΔX|≤80，X差1.5内同门；X最小左/最大右/中间中</summary>
@@ -688,7 +764,28 @@ public class TreasureData
 
     public void SiteDoorCandidate(ulong id, float x, float y, float z)
     {
-        if (_siteWaiting) _siteDoors[id] = new Vector3(x, y, z);
+        if (_siteWaiting)
+        {
+            _siteDoors[id] = new Vector3(x, y, z);
+        }
+    }
+
+    /// <summary>门状态签名变化检测（Plugin 轮询调用）：返回是否翻转</summary>
+    public bool SiteDoorSig(ulong id, uint sig)
+    {
+        if (!_siteWaiting) { _doorSig.Clear(); return false; }
+        if (_doorSig.TryGetValue(id, out var old))
+        {
+            if (old != sig) { _doorSig[id] = sig; return true; }
+            return false;
+        }
+        _doorSig[id] = sig;
+        return false;
+    }
+
+    public void SiteDoorRemoved(ulong id)
+    {
+        if (_siteWaiting && _doorSig.Remove(id)) SiteDoorFlip(id);
     }
 
     /// <summary>玩家目标=门实体 → 同房间门对判方向</summary>
@@ -747,6 +844,10 @@ public class TreasureData
         _siteLayer.door_time = Iso(); // 规范：door.time=拿钥匙时间
         _siteGlow = null;
         _siteDoors.Clear();
+        _doorSig.Clear();
+        _failStart = null;
+        _failedEntity = 0;
+        _trapCount = 0;
     }
 
     /// <summary>状态机：钥匙60s未选门→chosen=null；选门30s无结果→unknown</summary>
@@ -759,6 +860,11 @@ public class TreasureData
             _siteLayer.chosen_door = null;
             _siteLayer.success = null;
             _siteLayer.door_source = null;
+        }
+        else if (_failStart != null && (now - _failStart.Value).TotalSeconds > 35)
+        {
+            var dir = _failedEntity != 0 ? RoomPairDir(_failedEntity) : _siteLayer.chosen_door;
+            AdvanceLayer(false, dir); // 35s 无另一扇成功→fail
         }
         else if (_siteLayer.chosen_door != null && _siteLayer.success == null
                  && (now - _choiceTime).TotalSeconds > 30)
@@ -809,6 +915,7 @@ public class TreasureData
         _siteLayer.chosen_door = dir;
         _siteLayer.door_source = source;
         _choiceTime = DateTime.Now;
+        _armTime = DateTime.Now;
         _siteWaiting = false;
     }
 
@@ -853,6 +960,7 @@ public class TreasureData
         _siteTask.end_time = Iso();
         _siteTask.end_reason = reason;
         var t = _siteTask;
+        _lastSiteTask = t;
         _siteTask = null;
         _siteLayer = null;
         _siteWaiting = false;

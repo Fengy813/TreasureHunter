@@ -86,6 +86,15 @@ public class Configuration
 
     /// <summary>单人模式：同时收个人战利品(083E)</summary>
     public bool SiteSinglePlayerMode { get; set; } = false;
+
+    /// <summary>开启宝箱后自动发送小队</summary>
+    public bool CofferAutoParty { get; set; } = false;
+
+    /// <summary>宝箱小队语句模板（{items}=本层战利品）</summary>
+    public string CofferPartyText { get; set; } = "宝箱已开启：{items}";
+
+    /// <summary>标定快照：物体差分落盘 object_capture.jsonl</summary>
+    public bool CalibCapture { get; set; } = false;
     #endregion
 
     #region 提醒自定义（语句+频道：0默语 1小队）

@@ -32,6 +32,8 @@ public class LogParser : IDisposable
     public event Action<TreasureData.SiteTask>? SiteTaskCompleted;
     /// <summary>开门瞬间（供最近门候选判定方向）</summary>
     public event Action? DoorOpened;
+    /// <summary>开启宝箱（供自动小队播报）</summary>
+    public event Action? CofferOpened;
     /// <summary>门发光</summary>
     public event Action<string>? DoorGlow;
     /// <summary>roll点提醒</summary>
@@ -68,6 +70,7 @@ public class LogParser : IDisposable
     private static readonly Regex RollItemRx = new(@"(?:对[「“](?<i1>.+?)[」”](?:进行|开始)掷骰)|(?:掷骰(?:开始)?[：:]\s*(?<i2>.+))", RegexOptions.Compiled);
     private static readonly Regex GreedRx = new(@"强欲陷阱发动了", RegexOptions.Compiled);
     private static readonly Regex GreedBoomRx = new(@"强欲陷阱.*爆炸|陷阱爆炸了", RegexOptions.Compiled);
+    private static readonly Regex CofferRx = new(@"开启了宝箱|宝箱被打开了", RegexOptions.Compiled);
     private static readonly Regex SiteGlowRx = new(@"(左侧|右侧|中间)的门发光了", RegexOptions.Compiled);
     // 掉落内核
     private static readonly Regex ItemLoot = new(@"^(?<name>[^:]*?)获得了“(?<item>.+?)”×?(?<count>\d{1,4})?。$", RegexOptions.Compiled);
@@ -461,6 +464,11 @@ public class LogParser : IDisposable
         if (GreedBoomRx.IsMatch(text))
         {
             _data.SiteGreedResult(false);
+            return;
+        }
+        if (CofferRx.IsMatch(text))
+        {
+            CofferOpened?.Invoke();
             return;
         }
         // ---- 观测站战利品：0039 队伍ROLL / 083E 个人(单人模式) ----

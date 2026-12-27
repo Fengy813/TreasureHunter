@@ -49,6 +49,9 @@ public sealed class Plugin : IDalamudPlugin
     private readonly SiteApi _api;
     private readonly PacketObserver _observer;
     private DateTime _lastRec = DateTime.MinValue;
+    private HashSet<ulong> _prevDoorIds = new();
+    private HashSet<ulong> _prevNpcIds = new();
+    private Dictionary<ulong, string> _prevAll = new();
 
     // 贴图（嵌入资源）
     private readonly ISharedImmediateTexture _ballTexture;
@@ -146,6 +149,12 @@ public sealed class Plugin : IDalamudPlugin
         {
             var p = _objectTable.LocalPlayer;
             if (p != null) _data.SiteDoorOpened(p.Position.X, p.Position.Y, p.Position.Z);
+        };
+        _logParser.CofferOpened += () =>
+        {
+            if (!_config.CofferAutoParty) return;
+            var items = string.Join("、", _data.SiteVisibleLayers.LastOrDefault()?.items ?? new List<string>());
+            SendParty(_config.CofferPartyText.Replace("{items}", items.Length > 0 ? items : "无"));
         };
         _logParser.DutyEnd += summary => SendReminder(_config.DutyEndChannel,
             _config.DutyEndText.Replace("{maps}", _data.MapNum.ToString())
@@ -395,25 +404,53 @@ public sealed class Plugin : IDalamudPlugin
     private void RecordDuty()
     {
         if (!_config.SiteAutoRecord || _data.SiteMapType == null) return;
-        if ((DateTime.Now - _lastRec).TotalMilliseconds < 500) return;
+        if ((DateTime.Now - _lastRec).TotalMilliseconds < 200) return;
         _lastRec = DateTime.Now;
         try
         {
+            var curDoors = new HashSet<ulong>();
+            var curNpc = new HashSet<ulong>();
+            var curAll = new Dictionary<ulong, string>();
+            var calib = _config.CalibCapture ? new StringBuilder() : null;
             foreach (var obj in _objectTable)
             {
                 if (obj == null) continue;
                 var name = obj.Name.TextValue;
+                var sigStr = $"{(int)obj.ObjectKind}|{name}|{obj.Position.X:F1},{obj.Position.Y:F1},{obj.Position.Z:F1}|{(obj.IsTargetable ? 1 : 0)}";
+                curAll[obj.GameObjectId] = sigStr;
+                if (calib != null && (!_prevAll.TryGetValue(obj.GameObjectId, out var old) || old != sigStr))
+                    calib.AppendLine(JsonConvert.SerializeObject(new { t = DateTime.Now.ToString("HH:mm:ss.fff"), ev = old == null ? "spawn" : "state", id = ((uint)obj.GameObjectId).ToString("X8"), kind = (int)obj.ObjectKind, name, x = obj.Position.X, y = obj.Position.Y, z = obj.Position.Z, tgt = obj.IsTargetable }));
                 if (obj.ObjectKind == Dalamud.Game.ClientState.Objects.Enums.ObjectKind.BattleNpc)
                 {
+                    curNpc.Add(obj.GameObjectId);
                     if (SiteSpecialNames.Contains(name)) _data.SiteSpecial(name, obj.GameObjectId);
                     else if (((uint)obj.GameObjectId >> 28) == 4 && obj.OwnerId == 0)
                         _data.SiteMonsterAny(name, obj.GameObjectId);
                 }
                 else if (obj.ObjectKind == Dalamud.Game.ClientState.Objects.Enums.ObjectKind.EventObj && _data.SiteDoorWaiting)
                 {
+                    curDoors.Add(obj.GameObjectId);
                     _data.SiteDoorCandidate(obj.GameObjectId, obj.Position.X, obj.Position.Y, obj.Position.Z);
+                    if (_data.SiteDoorSig(obj.GameObjectId, obj.IsTargetable ? 1u : 0u))
+                        _data.SiteDoorFlip(obj.GameObjectId);
                 }
             }
+            // 门消失=开门；陷阱/战斗怪新spawn=失败信号
+            foreach (var id in _prevDoorIds)
+                if (!curDoors.Contains(id)) _data.SiteDoorRemoved(id);
+            foreach (var id in curNpc)
+                if (!_prevNpcIds.Contains(id)) _data.SiteTrapSignal();
+            _prevDoorIds = curDoors;
+            _prevNpcIds = curNpc;
+            if (calib != null)
+            {
+                foreach (var kv in _prevAll)
+                    if (!curAll.ContainsKey(kv.Key))
+                        calib.AppendLine(JsonConvert.SerializeObject(new { t = DateTime.Now.ToString("HH:mm:ss.fff"), ev = "remove", id = ((uint)kv.Key).ToString("X8"), prev = kv.Value }));
+                if (calib.Length > 0)
+                    File.AppendAllText(Path.Combine(_pluginInterface.ConfigDirectory.FullName, "object_capture.jsonl"), calib.ToString());
+            }
+            _prevAll = curAll;
             var tgt = _targetManager.Target;
             if (tgt != null && _data.SiteDoorWaiting && _config.SiteAutoDoor) _data.SiteDoorChosen(tgt.GameObjectId);
         }
@@ -515,6 +552,7 @@ public sealed class Plugin : IDalamudPlugin
                     layers,
                 },
                 pending_count = SitePendingCount,
+                request_example = _data.SiteLastTask != null ? _api.BuildEnvelope(_data.SiteLastTask) : null,
                 chat_timeline = _data.Events.TakeLast(200).Select(e => new { e.Time, type = e.Type.ToString(), e.Description }),
             };
             var json = JsonConvert.SerializeObject(report, Formatting.Indented);
