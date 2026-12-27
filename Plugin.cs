@@ -53,7 +53,7 @@ public sealed class Plugin : IDalamudPlugin
     private DateTime _lastChannelWarn = DateTime.MinValue;
     private HashSet<ulong> _prevDoorIds = new();
     private string? _lastWlMap;
-    private HashSet<ulong> _prevNpcIds = new();
+    private Dictionary<ulong, uint> _prevNpcIds = new();
     private Dictionary<ulong, string> _prevAll = new();
 
     // 贴图（嵌入资源）
@@ -461,14 +461,15 @@ public sealed class Plugin : IDalamudPlugin
                 continue;
             var name = npc.Name;
             if (_data.IsSpecialName(name)) _data.SiteSpecial(name, npc.ObjectId);
-            else if (((uint)npc.ObjectId >> 28) == 4 && npc.OwnerId == 0)
+            // 普通怪：ObjectId 前缀 4 且非玩家召唤物（OwnerId 高字节=1 为玩家拥有；系统怪 ownerId=0xE0000000/0）
+            else if (((uint)npc.ObjectId >> 28) == 4 && (npc.OwnerId >> 28) != 1)
                 _data.SiteMonsterAny(name, npc.ObjectId);
         }
         // 额外的门/目标检测仍走 ObjectTable 全表遍历
         try
         {
             var curDoors = new HashSet<ulong>();
-            var curNpc = new HashSet<ulong>();
+            var curNpc = new Dictionary<ulong, uint>();
             var curAll = new Dictionary<ulong, string>();
             var calib = _config.CalibCapture ? new StringBuilder() : null;
             foreach (var obj in _objectTable)
@@ -481,10 +482,10 @@ public sealed class Plugin : IDalamudPlugin
                     calib.AppendLine(JsonConvert.SerializeObject(new { t = DateTime.Now.ToString("HH:mm:ss.fff"), ev = old == null ? "spawn" : "state", id = ((uint)obj.GameObjectId).ToString("X8"), kind = (int)obj.ObjectKind, name, x = obj.Position.X, y = obj.Position.Y, z = obj.Position.Z, tgt = obj.IsTargetable }));
                 if (obj.ObjectKind == Dalamud.Game.ClientState.Objects.Enums.ObjectKind.BattleNpc)
                 {
-                    curNpc.Add(obj.GameObjectId);
+                    curNpc[obj.GameObjectId] = obj.OwnerId;
                     // 怪物检测已交给 MonsterDetector 共识处理，此处仅保留门/陷阱信号
                 }
-                else if (obj.ObjectKind == Dalamud.Game.ClientState.Objects.Enums.ObjectKind.EventObj && _data.SiteDoorWaiting)
+                else if (obj.ObjectKind == Dalamud.Game.ClientState.Objects.Enums.ObjectKind.EventObj)
                 {
                     curDoors.Add(obj.GameObjectId);
                     _data.SiteDoorCandidate(obj.GameObjectId, obj.Position.X, obj.Position.Y, obj.Position.Z);
@@ -495,8 +496,9 @@ public sealed class Plugin : IDalamudPlugin
             // 门消失=开门；陷阱/战斗怪新spawn=失败信号
             foreach (var id in _prevDoorIds)
                 if (!curDoors.Contains(id)) _data.SiteDoorRemoved(id);
-            foreach (var id in curNpc)
-                if (!_prevNpcIds.Contains(id)) _data.SiteTrapSignal();
+            foreach (var kv in curNpc)
+                if (!_prevNpcIds.ContainsKey(kv.Key) && (kv.Value >> 28) != 1)
+                    _data.SiteTrapSignal();
             _prevDoorIds = curDoors;
             _prevNpcIds = curNpc;
             if (calib != null)

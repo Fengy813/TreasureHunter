@@ -60,7 +60,7 @@ public class LogParser : IDisposable
     // 传送费消耗（两种常见句式）
     private static readonly Regex TeleportFee = new(@"^(支付了(?<g>[\d,]+)金币的传送费|传送费(?<g>[\d,]+)金币已支付)。$", RegexOptions.Compiled);
     // 购买地图（市场/商店聊天句式）
-    private static readonly Regex MapBought = new(@"^购买了“(?<item>.+?)”(×(?<n>\d+))?。$", RegexOptions.Compiled);
+    private static readonly Regex MapBought = new(@"^购买了“(?<item>.+?)”([×xX*＊](?<n>\d+))?。$", RegexOptions.Compiled);
     // 选门骰子关键词
     private static readonly Regex DiceCmd = new(@"^选门(3|三选一)?$", RegexOptions.Compiled);
     // 观测站采集关键词
@@ -260,7 +260,9 @@ public class LogParser : IDisposable
         var mb = MapBought.Match(text);
         if (mb.Success)
         {
-            var item = mb.Groups["item"].Value;
+            if (RecentDup(text)) return;
+            var item = new string(mb.Groups["item"].Value.Where(c => c < 0xE000 || c > 0xF8FF).ToArray()).Trim();
+            if (item.Length == 0) return;
             if (_config.MapAutoRecord && _config.MapPrices.ContainsKey(item))
             {
                 int n = 1;

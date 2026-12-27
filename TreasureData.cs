@@ -600,6 +600,7 @@ public class TreasureData
     private DateTime _choiceTime;
     private ulong _chosenEntity;
     private DateTime _armTime;
+    private DateTime _flipTime = DateTime.MinValue;
     private DateTime? _failStart;
     private ulong _failedEntity;
     private int _trapCount;
@@ -720,7 +721,8 @@ public class TreasureData
     public void SiteDoorFlip(ulong id)
     {
         if (_siteTask == null || _siteLayer == null || _siteLayer.success != DoorResult.Pending) return;
-        if (!_siteWaiting && _failStart == null) return; // 已结算后的翻转/消失不再换层（修多余空行）
+        // 仅忽略「新空层」的旧门翻转（未选门且不在等待选门且无失败窗口）；选门后的翻转仍需处理
+        if (!_siteWaiting && _siteLayer.chosen_door == null && _failStart == null) return;
         var dir = RoomPairDir(id);
         if (dir == null && _siteDoors.TryGetValue(id, out var v))
             dir = v.X > 15 ? "右" : v.X < -15 ? "左" : (v.X >= -2 && v.X <= 2 ? "中" : null);
@@ -731,21 +733,29 @@ public class TreasureData
             AdvanceLayer(true, dir);        // 另一扇成功→取成功方向
             return;
         }
-        if (_siteLayer.chosen_door == null && dir != null)
+        // 门翻转=门被打开，但成功/失败需等陷阱(失败)或聊天(成功)或超时(默认成功)确认，不立即结算
+        if (dir != null)
         {
-            _siteLayer.chosen_door = dir;
-            _siteLayer.door_source = "state";
+            if (_siteLayer.chosen_door == null)
+            {
+                _siteLayer.chosen_door = dir;
+                _siteLayer.door_source = "state";
+            }
             _chosenEntity = id;
+            _siteWaiting = false;
+            _armTime = DateTime.Now;
+            _choiceTime = DateTime.Now;
+            if (_flipTime == DateTime.MinValue) _flipTime = DateTime.Now;
+            NoteDir("state");
         }
-        NoteDir("state"); NoteRes("state");
-        AdvanceLayer(true, dir);
     }
 
     /// <summary>选门后短窗内陷阱/战斗怪spawn=该扇失败信号</summary>
     public void SiteTrapSignal()
     {
         if (_siteLayer == null || _siteLayer.chosen_door == null || _siteLayer.success != DoorResult.Pending) return;
-        if ((DateTime.Now - _armTime).TotalSeconds > 4) return;
+        var baseTime = _flipTime != DateTime.MinValue ? _flipTime : _armTime;
+        if ((DateTime.Now - baseTime).TotalSeconds > 4) return;
         if (_failStart == null)
         {
             _failStart = DateTime.Now;
@@ -778,6 +788,7 @@ public class TreasureData
         _failStart = null;
         _failedEntity = 0;
         _trapCount = 0;
+        _flipTime = DateTime.MinValue;
         _lastAdvanceTime = DateTime.Now;
         _dirSources.Clear(); _resSources.Clear(); _chatOrdinal = 0; _cofferOpened = false;
         _layerStart = DateTime.Now;
@@ -831,7 +842,8 @@ public class TreasureData
     /// <summary>门状态签名变化检测（Plugin 轮询调用）：返回是否翻转</summary>
     public bool SiteDoorSig(ulong id, uint sig)
     {
-        if (!_siteWaiting) { _doorSig.Clear(); return false; }
+        // 层结算后不再检测；选门后仍需检测门翻转（不依赖 _siteWaiting）
+        if (_siteLayer == null || _siteLayer.success != DoorResult.Pending) { _doorSig.Clear(); return false; }
         if (_doorSig.TryGetValue(id, out var old))
         {
             if (old != sig) { _doorSig[id] = sig; return true; }
@@ -843,7 +855,7 @@ public class TreasureData
 
     public void SiteDoorRemoved(ulong id)
     {
-        if (_siteWaiting && _doorSig.Remove(id)) SiteDoorFlip(id);
+        if (_doorSig.Remove(id)) SiteDoorFlip(id);
     }
 
     /// <summary>玩家目标=门实体 → 同房间门对判方向</summary>
@@ -895,6 +907,7 @@ public class TreasureData
         _siteLayer = new SiteLayer { layer_num = 1 };
         _siteWaiting = false;
         _siteGlow = null;
+        _flipTime = DateTime.MinValue;
     }
 
     /// <summary>层→开放API地图注册表</summary>
@@ -928,6 +941,7 @@ public class TreasureData
         _failStart = null;
         _failedEntity = 0;
         _trapCount = 0;
+        _flipTime = DateTime.MinValue;
         _dirSources.Clear(); _resSources.Clear(); _chatOrdinal = 0; _cofferOpened = false;
         _layerStart = DateTime.Now;
     }
@@ -948,6 +962,13 @@ public class TreasureData
             var dir = _failedEntity != 0 ? RoomPairDir(_failedEntity) : _siteLayer.chosen_door;
             NoteRes("timeout");
             AdvanceLayer(false, dir); // 35s 无另一扇成功→fail
+        }
+        else if (_failStart == null && _flipTime != DateTime.MinValue
+                 && _siteLayer.chosen_door != null && _siteLayer.success == DoorResult.Pending
+                 && (now - _flipTime).TotalSeconds > 4)
+        {
+            NoteRes("state-timeout");
+            AdvanceLayer(true); // 门翻转后 4 秒无陷阱 → 成功
         }
         else if (_siteLayer.chosen_door != null && _siteLayer.success == DoorResult.Pending
                  && (now - _choiceTime).TotalSeconds > 30)
