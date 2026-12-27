@@ -63,7 +63,6 @@ public sealed class Plugin : IDalamudPlugin
     private uint _lastHoverItem;
     private DateTime _lastHoverAt = DateTime.MinValue;
     private readonly Dictionary<uint, string> _itemNameCache = new();
-    private DateTime _lastForecastAt = DateTime.MinValue;
 
     // 贴图（嵌入资源）
     private readonly ISharedImmediateTexture _ballTexture;
@@ -139,9 +138,17 @@ public sealed class Plugin : IDalamudPlugin
         // 宝藏库实时预测（转盘召唤 / 开门结果）
         _predictor = new TreasurePredictor(gameInteropProvider, log);
         _predictor.OnWheel += (map, summon) =>
-            _chatGui.Print($"[挖宝会计] 转盘预测: {map} → {summon}");
+        {
+            _data.SiteSetSummon(summon);
+            if (_config.ForecastDisplayEnabled)
+                SendForecast($"[挖宝会计] 转盘预测: {map} → {summon}");
+        };
         _predictor.OnGate += (round, ok) =>
-            _chatGui.Print($"[挖宝会计] 开门预测: 第{round}轮 {(ok ? "成功" : "失败")}");
+        {
+            _data.SiteSetGateForecast(ok);
+            if (_config.ForecastDisplayEnabled)
+                SendForecast($"[挖宝会计] 开门预测: 第{round}轮 {(ok ? "成功" : "失败")}");
+        };
 
         // 初始化窗口系统
         _windowSystem = new WindowSystem("TreasureHunter");
@@ -182,22 +189,6 @@ public sealed class Plugin : IDalamudPlugin
         _logParser.CofferOpened += () =>
         {
             _data.SiteCoffer();
-            if (!_config.CofferAutoParty) return;
-            var items = string.Join("、", _data.SiteVisibleLayers.LastOrDefault()?.items ?? new List<string>());
-            var advice = "暂无样本建议";
-            var cur = _data.SiteVisibleLayers.LastOrDefault();
-            if (cur != null && _data.SiteMapId != null)
-            {
-                var specials = cur.special_monsters.OfType<Dictionary<string, object>>()
-                    .Select(d => (name: d["name"].ToString()!, count: Convert.ToInt32(d["count"]))).ToList();
-                var stats = _api.GetDoorStats(_data.SiteMapId, cur.layer_num, cur.monster, specials);
-                if (stats.Count > 0)
-                {
-                    var b = stats[0];
-                    advice = $"推荐{b.Door}门 成功率{b.Rate * 100:F1}% 样本{b.Total} 置信下界{b.Wilson * 100:F1}%";
-                }
-            }
-            SendParty(_config.CofferPartyText.Replace("{advice}", advice).Replace("{items}", items.Length > 0 ? items : "无"));
         };
         _logParser.DutyEnd += summary => SendReminder(_config.DutyEndChannel,
             _config.DutyEndText.Replace("{maps}", _data.MapNum.ToString())
@@ -257,7 +248,6 @@ public sealed class Plugin : IDalamudPlugin
                 if (config.DutyEndText == "完成地图数: {maps}　绿图: {green}　洞: {portals}　底: {bottoms}")
                     config.DutyEndText = freshText.DutyEndText;
                 if (config.DicePartyText == "选门骰子({choices}选1): {result}") config.DicePartyText = freshText.DicePartyText;
-                if (config.CofferPartyText == "{advice}") config.CofferPartyText = freshText.CofferPartyText;
                 config.SiteUploadEnabled = false; // 测试期硬锁上传
                 return config;
             }
@@ -726,6 +716,13 @@ public sealed class Plugin : IDalamudPlugin
         else _chatGui.Print($"[挖宝会计] {text}");
     }
 
+    /// <summary>预测显示发送：按 ForecastChannel 选择小队或默语（默认默语）</summary>
+    private void SendForecast(string text)
+    {
+        if (_config.ForecastChannel == 1) SendParty(text);
+        else _chatGui.Print(text);
+    }
+
     #region 会话存档（掉线保护）
     private DateTime _lastSessionSave = DateTime.MinValue;
 
@@ -961,10 +958,9 @@ public sealed class Plugin : IDalamudPlugin
         catch { return ""; }
     }
 
-    /// <summary>金币余额差值检测买图：余额减少 + 悬停物品名命中白名单 → 记录买图支出（参考 SGT GilLedger 做法）</summary>
+    /// <summary>金币余额差值检测买图：余额减少 + 悬停物品名为宝图 → 记录买图支出</summary>
     private void TrackMapPurchase()
     {
-        if (!_config.MapAutoRecord) return;
         var now = DateTime.Now;
         if ((now - _lastGilPoll).TotalMilliseconds < 300) return;
         _lastGilPoll = now;
@@ -990,46 +986,10 @@ public sealed class Plugin : IDalamudPlugin
         _lastGil = gil;
 
         var itemName = RecentItemName(now);
-        if (string.IsNullOrEmpty(itemName) || !_config.MapPrices.ContainsKey(itemName)) return;
+        if (string.IsNullOrEmpty(itemName) || !itemName.Contains("地图")) return;
 
         _data.AddMapPurchaseCost(delta);
         _chatGui.Print($"[挖宝会计] 自动记录买图: {itemName} ≈ {delta:N0} G");
-    }
-
-    /// <summary>实时预测：选门等待时提示开门结果、神殿内提示转盘召唤（基于站点统计，10 秒节流）</summary>
-    private void ForecastNotify()
-    {
-        if (_api.Recommend == null) return; // 未同步站点预测数据
-        var now = DateTime.Now;
-        if ((now - _lastForecastAt).TotalSeconds < 10) return;
-        var mapId = _data.SiteMapId;
-        if (string.IsNullOrEmpty(mapId)) return;
-
-        if (_data.SiteDoorWaiting)
-        {
-            var cur = _data.SiteVisibleLayers.LastOrDefault();
-            if (cur == null) return;
-            var specials = cur.special_monsters.OfType<Dictionary<string, object>>()
-                .Select(d => (name: d["name"].ToString()!, count: Convert.ToInt32(d["count"]))).ToList();
-            var stats = _api.GetDoorStats(mapId, cur.layer_num, cur.monster, specials);
-            if (stats.Count > 0)
-            {
-                var b = stats[0];
-                _chatGui.Print($"[挖宝会计] 开门预测: {b.Door}门 成功率{b.Rate * 100:F1}%　样本{b.Total}　置信下界{b.Wilson * 100:F1}%");
-                _lastForecastAt = now;
-            }
-        }
-        else if (_data.SiteModePlate)
-        {
-            var cur = _data.SiteVisibleLayers.LastOrDefault();
-            var stats = _api.GetPlateStats(mapId, cur?.layer_num ?? 1);
-            if (stats.Count > 0)
-            {
-                var b = stats[0];
-                _chatGui.Print($"[挖宝会计] 转盘预测: {b.Summon}　概率{b.Rate * 100:F1}%　样本{b.Count}");
-                _lastForecastAt = now;
-            }
-        }
     }
 
     private void DrawUI()
@@ -1043,7 +1003,6 @@ public sealed class Plugin : IDalamudPlugin
         RecordDuty();
         SyncPartySnapshot();
         TrackMapPurchase();
-        ForecastNotify();
         if (_config.PersistSession && (DateTime.Now - _lastSessionSave).TotalSeconds > 15) SaveSession();
         _windowSystem.Draw();
     }

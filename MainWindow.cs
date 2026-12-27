@@ -120,7 +120,7 @@ public class MainWindow : Window, IDisposable
 
     public MainWindow(Plugin plugin, Configuration config, TreasureData data, ISharedImmediateTexture iconTexture, ITextureProvider tex, IUiBuilder ui)
         : base("挖宝会计 ##TreasureHunter",
-               ImGuiWindowFlags.NoCollapse)
+               ImGuiWindowFlags.None)
     {
         _plugin = plugin;
         _config = config;
@@ -528,7 +528,7 @@ public class MainWindow : Window, IDisposable
             }
 
             ImGui.Spacing();
-            ImGui.TextColored(SubText, $"累计: 传送费 {_data.TeleportCost:N0} G　买图 {_data.MapPurchaseCost:N0} G");
+            ImGui.TextColored(SubText, $"买图总消耗 {_data.MapPurchaseCost:N0} G　传送费总消耗 {_data.TeleportCost:N0} G");
             ImGui.Unindent(8 * U);
         }
 
@@ -655,7 +655,7 @@ public class MainWindow : Window, IDisposable
         {
             var layers = _data.SiteVisibleLayers;
             if (layers.Count == 0) { ImGui.TextColored(SubText, "进入任意登记宝物库(10张含神殿/盘子)后自动记录；出本保留最近一趟"); return; }
-            if (ImGui.BeginTable("RunLayers", 7, ImGuiTableFlags.Borders | ImGuiTableFlags.RowBg | ImGuiTableFlags.SizingFixedFit))
+            if (ImGui.BeginTable("RunLayers", 8, ImGuiTableFlags.Borders | ImGuiTableFlags.RowBg | ImGuiTableFlags.SizingFixedFit))
             {
                 ImGui.TableSetupColumn("层");
                 ImGui.TableSetupColumn("怪物");
@@ -663,6 +663,7 @@ public class MainWindow : Window, IDisposable
                 ImGui.TableSetupColumn("战利品");
                 ImGui.TableSetupColumn("选门");
                 ImGui.TableSetupColumn("结果");
+                ImGui.TableSetupColumn("转盘召唤");
                 ImGui.TableSetupColumn("交叉验证");
                 ImGui.TableHeadersRow();
                 foreach (var ly in layers)
@@ -680,6 +681,7 @@ public class MainWindow : Window, IDisposable
                         TreasureData.DoorResult.Fail => "失败",
                         _ => "未知",
                     });
+                    ImGui.TableNextColumn(); ImGui.TextWrapped(ly.plate_summon ?? "-");
                     ImGui.TableNextColumn();
                     if (!ly.cross_ok)
                         ImGui.TextWrapped(string.Join("/", ly.cross_issues));
@@ -867,10 +869,6 @@ public class MainWindow : Window, IDisposable
         if (ImGui.Checkbox("单人模式（同时收个人战利品）", ref single)) _config.SiteSinglePlayerMode = single;
         bool ad = _config.SiteAutoDoor;
         if (ImGui.Checkbox("选门自动判定（目标/最近门候选）", ref ad)) _config.SiteAutoDoor = ad;
-        bool cf = _config.CofferAutoParty;
-        if (ImGui.Checkbox("开启宝箱后自动发送小队", ref cf)) _config.CofferAutoParty = cf;
-        string ct = _config.CofferPartyText;
-        if (UiUtil.InputText("宝箱语句##coffer({items})", ref ct, 120, 200 * U, U)) _config.CofferPartyText = ct;
         string nick = _config.SiteContributor;
         if (UiUtil.InputText("贡献者昵称##siteNick", ref nick, 40, 120 * U, U)) _config.SiteContributor = nick;
         ImGui.TextColored(SubText, $"状态: {_plugin.Api.Status}　待传: {_plugin.SitePendingCount}");
@@ -933,10 +931,6 @@ public class MainWindow : Window, IDisposable
 
     private void DrawDice()
     {
-        bool send = _config.DiceSendParty;
-        if (ImGui.Checkbox("掷骰结果发送至小队", ref send)) _config.DiceSendParty = send;
-        string dt = _config.DicePartyText;
-        if (UiUtil.InputText("小队语句##dicetpl({choices}{result})", ref dt, 120, 200 * U, U)) _config.DicePartyText = dt;
         ImGui.Spacing();
         DrawCard("选门骰子", () =>
         {

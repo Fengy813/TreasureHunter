@@ -563,6 +563,10 @@ public class TreasureData
         public bool plate_opened;
         public string? plate_result;
         public string? plate_rule;
+        /// <summary>本层转盘召唤结果（下级召唤等，逐层按副本记录）</summary>
+        public string? plate_summon;
+        /// <summary>本层开门结果网络包预测（true=成功 false=失败 null=无预测）</summary>
+        public bool? forecast_gate;
         public bool cross_ok;
         public List<string> cross_issues = new();
         /// <summary>辅证差异提醒（不影响入队，仅展示/溯源）</summary>
@@ -1037,6 +1041,24 @@ public class TreasureData
         }
         if (_siteLayer == null) { _siteLayerNum = 1; _siteLayer = new SiteLayer { layer_num = 1 }; }
         _siteLayer.plate_opened = true;
+    }
+
+    /// <summary>记录当前层转盘召唤结果（逐层按副本记录）</summary>
+    public void SiteSetSummon(string summon)
+    {
+        if (_siteLayer != null) _siteLayer.plate_summon = summon;
+    }
+
+    /// <summary>记录当前层开门结果网络包预测（优先于状态机判定）</summary>
+    public void SiteSetGateForecast(bool success)
+    {
+        if (_siteLayer == null) return;
+        _siteLayer.forecast_gate = success;
+        if (_siteLayer.success == DoorResult.Pending)
+        {
+            _siteLayer.success = success ? DoorResult.Success : DoorResult.Fail;
+            NoteRes("forecast");
+        }
     }
 
     private void ResolvePending(bool? ok)

@@ -338,6 +338,7 @@ public class LogParser : IDisposable
             var yishi = fr.Groups["yishi"].Value;
             if (yishi == "召唤式变动") _data.SiteTransform();
             if (_data.SiteModePlate) _data.SitePlateOpen();
+            _data.SiteSetSummon(yishi); // 转盘召唤结果写入逐层（按副本记录）
             if (FloorMap.TryGetValue(yishi, out var cat))
             {
                 _data.AddFloor(cat);

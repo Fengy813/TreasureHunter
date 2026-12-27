@@ -152,10 +152,10 @@ public class SettingsWindow : Window, IDisposable
                 DrawModuleToggles();
                 ImGui.EndTabItem();
             }
-            if (ImGui.BeginTabItem("发送"))
+            if (ImGui.BeginTabItem("消息"))
             {
                 ImGui.Spacing();
-                DrawSendSettings();
+                DrawMessageSettings();
                 ImGui.EndTabItem();
             }
             ImGui.EndTabBar();
@@ -364,7 +364,7 @@ public class SettingsWindow : Window, IDisposable
         if (UiUtil.InputText("##UniWorld", ref world, 32, 100 * U, U)) _config.UniversalisWorld = world;
         ImGui.SameLine();
         if (ImGui.Button("刷新市价", new Vector2(80 * U, 24 * U)))
-            _ = _prices.RefreshAsync(_config.ItemPrices.Keys.Concat(_config.MapPrices.Keys).Concat(new[] { "水晶晶簇" }));
+            _ = _prices.RefreshAsync(_config.ItemPrices.Keys.Concat(new[] { "水晶晶簇" }));
         ImGui.TextColored(SubText, _prices.Busy
             ? "刷新中…"
             : _prices.Status + (_prices.LastUpdate != default ? $"　{_prices.LastUpdate:HH:mm:ss}" : ""));
@@ -568,39 +568,6 @@ public class SettingsWindow : Window, IDisposable
         if (ImGui.Checkbox("重置类：进招募/自开招募/加小队自动重置", ref v)) _config.AutoResetOnParty = v;
         ImGui.TextColored(SubText, "　　同一队长不重复重置");
 
-        v = _config.RollReminder;
-        if (ImGui.Checkbox("小队类：roll点提醒", ref v)) _config.RollReminder = v;
-
-        v = _config.DoorGlowNotice;
-        if (ImGui.Checkbox("门发光提醒", ref v)) _config.DoorGlowNotice = v;
-
-        v = _config.DutyEndEcho;
-        if (ImGui.Checkbox("出洞计图默语显示", ref v)) _config.DutyEndEcho = v;
-
-        ImGui.Indent(8 * U);
-        string[] chans = { "默语", "小队" };
-        int rc = _config.RollChannel;
-        ImGui.PushItemWidth(90 * U);
-        if (ImGui.Combo("频道##roll", ref rc, chans, chans.Length)) _config.RollChannel = rc;
-        ImGui.PopItemWidth();
-        string rt = _config.RollText;
-        if (UiUtil.InputText("语句##roll", ref rt, 120, 160 * U, U)) _config.RollText = rt;
-
-        int dc = _config.DoorGlowChannel;
-        ImGui.PushItemWidth(90 * U);
-        if (ImGui.Combo("频道##glow", ref dc, chans, chans.Length)) _config.DoorGlowChannel = dc;
-        ImGui.PopItemWidth();
-        string dt = _config.DoorGlowText;
-        if (UiUtil.InputText("语句##glow({door})", ref dt, 120, 160 * U, U)) _config.DoorGlowText = dt;
-
-        int ec = _config.DutyEndChannel;
-        ImGui.PushItemWidth(90 * U);
-        if (ImGui.Combo("频道##end", ref ec, chans, chans.Length)) _config.DutyEndChannel = ec;
-        ImGui.PopItemWidth();
-        string et = _config.DutyEndText;
-        if (UiUtil.InputText("语句##end({maps}{green}{portals}{bottoms})", ref et, 160, 200 * U, U)) _config.DutyEndText = et;
-        ImGui.Unindent(8 * U);
-
         bool ps = _config.PersistSession;
         if (ImGui.Checkbox("掉线保护（本地会话存档，重启/掉线不丢数据）", ref ps)) _config.PersistSession = ps;
 
@@ -618,31 +585,8 @@ public class SettingsWindow : Window, IDisposable
         v = _config.ReportIncludeExtra;
         if (ImGui.Checkbox("包含额外怪(洋葱/宝团/大象)", ref v)) _config.ReportIncludeExtra = v;
 
-        v = _config.ReportIncludeRecruitment;
-        if (ImGui.Checkbox("包含招募信息", ref v)) _config.ReportIncludeRecruitment = v;
-
         v = _config.ReportOnlySpecial;
         if (ImGui.Checkbox("报表只输出特殊掉落物", ref v)) _config.ReportOnlySpecial = v;
-
-        ImGui.Spacing();
-        ImGui.Separator();
-        ImGui.Spacing();
-        v = _config.MapAutoRecord;
-        if (ImGui.Checkbox("购买地图自动记录（仅wiki白名单地图）", ref v)) _config.MapAutoRecord = v;
-        ImGui.TextColored(SubText, "金额优先取Universalis市价，否则用下方手动单价");
-        if (ImGui.CollapsingHeader("地图手动单价（G）"))
-        {
-            ImGui.Indent(8 * U);
-            foreach (var key in _config.MapPrices.Keys.ToList())
-            {
-                ImGui.TextColored(TextColor, key);
-                ImGui.SameLine(220 * U);
-                double mp = _config.MapPrices[key];
-                if (UiUtil.InputDouble($"##map_{key}", ref mp, "%.0f", 100 * U, U, 1000, 5000))
-                    _config.MapPrices[key] = Math.Max(0, mp);
-            }
-            ImGui.Unindent(8 * U);
-        }
 
         ImGui.Spacing();
         ImGui.Separator();
@@ -666,8 +610,9 @@ public class SettingsWindow : Window, IDisposable
             _plugin.RestartGuide();
     }
 
-    private void DrawSendSettings()
+    private void DrawMessageSettings()
     {
+        ImGui.TextColored(TextColor, "发送后端");
         string[] backends = { "鲶鱼精邮差", "内置原生(实验)", "仅剪贴板" };
         int sb = Math.Clamp(_config.SendBackend, 0, 2);
         ImGui.PushItemWidth(160 * U);
@@ -675,37 +620,80 @@ public class SettingsWindow : Window, IDisposable
         ImGui.PopItemWidth();
         ImGui.TextColored(SubText, "内置原生=游戏Shell命令直发小队，不装邮差也能自动输出；异常自动回退剪贴板");
         ImGui.Spacing();
-        ImGui.TextColored(TextColor, "发送方式（鲶鱼精邮差）");
-        ImGui.Spacing();
 
+        ImGui.TextColored(TextColor, "发送方式（鲶鱼精邮差）");
         string[] modes = { "自动（IPC优先→HTTP→剪贴板）", "仅 IPC", "仅 HTTP", "仅剪贴板" };
         int mode = Math.Clamp(_config.SendMode, 0, 3);
         ImGui.PushItemWidth(260 * U);
-        if (ImGui.Combo("##SendMode", ref mode, modes, modes.Length))
-            _config.SendMode = mode;
+        if (ImGui.Combo("##SendMode", ref mode, modes, modes.Length)) _config.SendMode = mode;
         ImGui.PopItemWidth();
 
         ImGui.TextColored(TextColor, "邮差 HTTP 端口:");
         ImGui.SameLine();
         int port = _config.PostNamazuPort;
-        if (UiUtil.InputInt("##Port", ref port, 80 * U, U))
-            _config.PostNamazuPort = Math.Clamp(port, 1, 65535);
+        if (UiUtil.InputInt("##Port", ref port, 80 * U, U)) _config.PostNamazuPort = Math.Clamp(port, 1, 65535);
 
-        ImGui.Spacing();
-        if (ImGui.Button("测试连接", new Vector2(100 * U, 26 * U)))
-            _plugin.TestPostNamazu();
+        if (ImGui.Button("测试连接", new Vector2(100 * U, 26 * U))) _plugin.TestPostNamazu();
         ImGui.SameLine();
-        if (ImGui.Button("重新探测IPC", new Vector2(110 * U, 26 * U)))
-            _plugin.RefreshBridge();
-
-        ImGui.Spacing();
-        ImGui.TextColored(TextColor, $"状态: {_plugin.BridgeStatus}");
+        if (ImGui.Button("重新探测IPC", new Vector2(110 * U, 26 * U))) _plugin.RefreshBridge();
+        ImGui.TextColored(SubText, $"状态: {_plugin.BridgeStatus}");
         ImGui.Spacing();
         ImGui.Separator();
         ImGui.Spacing();
-        ImGui.TextColored(SubText, "小队查询/汇报时优先经邮差代发 /p；");
-        ImGui.TextColored(SubText, "邮差不可用自动回退默语+剪贴板。");
-        ImGui.TextColored(SubText, "HTTP 接口: POST http://127.0.0.1:端口/command");
+
+        ImGui.TextColored(TextColor, "提醒与频道（0默语 1小队）");
+        string[] chans = { "默语", "小队" };
+        bool v;
+        v = _config.RollReminder;
+        if (ImGui.Checkbox("roll点提醒", ref v)) _config.RollReminder = v;
+        int rc = _config.RollChannel;
+        ImGui.PushItemWidth(90 * U);
+        if (ImGui.Combo("频道##roll", ref rc, chans, chans.Length)) _config.RollChannel = rc;
+        ImGui.PopItemWidth();
+        string rt = _config.RollText;
+        if (UiUtil.InputText("语句##roll", ref rt, 120, 200 * U, U)) _config.RollText = rt;
+        ImGui.Spacing();
+
+        v = _config.DoorGlowNotice;
+        if (ImGui.Checkbox("门发光提醒", ref v)) _config.DoorGlowNotice = v;
+        int dc = _config.DoorGlowChannel;
+        ImGui.PushItemWidth(90 * U);
+        if (ImGui.Combo("频道##glow", ref dc, chans, chans.Length)) _config.DoorGlowChannel = dc;
+        ImGui.PopItemWidth();
+        string dt = _config.DoorGlowText;
+        if (UiUtil.InputText("语句##glow({door})", ref dt, 120, 200 * U, U)) _config.DoorGlowText = dt;
+        ImGui.Spacing();
+
+        v = _config.DutyEndEcho;
+        if (ImGui.Checkbox("出洞计图提醒", ref v)) _config.DutyEndEcho = v;
+        int ec = _config.DutyEndChannel;
+        ImGui.PushItemWidth(90 * U);
+        if (ImGui.Combo("频道##end", ref ec, chans, chans.Length)) _config.DutyEndChannel = ec;
+        ImGui.PopItemWidth();
+        string et = _config.DutyEndText;
+        if (UiUtil.InputText("语句##end({maps}{green}{portals}{bottoms})", ref et, 160, 220 * U, U)) _config.DutyEndText = et;
+        ImGui.Spacing();
+        ImGui.Separator();
+        ImGui.Spacing();
+
+        ImGui.TextColored(TextColor, "选门骰子");
+        bool ds = _config.DiceSendParty;
+        if (ImGui.Checkbox("掷骰结果发送至小队", ref ds)) _config.DiceSendParty = ds;
+        string dp = _config.DicePartyText;
+        if (UiUtil.InputText("小队语句##dice({choices}{result})", ref dp, 120, 220 * U, U)) _config.DicePartyText = dp;
+        ImGui.Spacing();
+        ImGui.Separator();
+        ImGui.Spacing();
+
+        ImGui.TextColored(TextColor, "实时预测");
+        bool fd = _config.ForecastDisplayEnabled;
+        if (ImGui.Checkbox("转盘召唤/开门结果聊天显示", ref fd)) _config.ForecastDisplayEnabled = fd;
+        string[] fchans = { "默语", "小队" };
+        int fc = Math.Clamp(_config.ForecastChannel, 0, 1);
+        ImGui.PushItemWidth(90 * U);
+        if (ImGui.Combo("频道##forecast", ref fc, fchans, fchans.Length)) _config.ForecastChannel = fc;
+        ImGui.PopItemWidth();
+        ImGui.TextColored(SubText, "关闭后仍预测并写入逐层记录，但不发送到任何频道");
     }
 
     public void Dispose() { }

@@ -42,9 +42,6 @@ public class Configuration
     /// <summary>出洞计图默语显示</summary>
     public bool DutyEndEcho { get; set; } = true;
 
-    /// <summary>购买地图自动记录（仅wiki白名单地图，金额取市价或手动 map 单价）</summary>
-    public bool MapAutoRecord { get; set; } = false;
-
     /// <summary>掉线保护：本地会话存档</summary>
     public bool PersistSession { get; set; } = true;
 
@@ -87,17 +84,17 @@ public class Configuration
     /// <summary>单人模式：同时收个人战利品(083E)</summary>
     public bool SiteSinglePlayerMode { get; set; } = false;
 
-    /// <summary>开启宝箱后自动发送小队</summary>
-    public bool CofferAutoParty { get; set; } = false;
-
-    /// <summary>宝箱小队语句模板（{advice}=本站选门建议 {items}=本层战利品）</summary>
-    public string CofferPartyText { get; set; } = "{advice}<1><2><3>";
-
     /// <summary>全面交叉验证（上传开关前置条件）</summary>
     public bool CrossValidateFull { get; set; } = false;
 
     /// <summary>标定快照：物体差分落盘 object_capture.jsonl</summary>
     public bool CalibCapture { get; set; } = false;
+
+    /// <summary>实时预测（转盘召唤/开门结果）聊天显示开关；关闭仍预测但不发送</summary>
+    public bool ForecastDisplayEnabled { get; set; } = true;
+
+    /// <summary>实时预测显示频道：0默语 1小队</summary>
+    public int ForecastChannel { get; set; } = 0;
     #endregion
 
     #region 提醒自定义（语句+频道：0默语 1小队）
@@ -115,8 +112,6 @@ public class Configuration
     public bool ReportIncludeTemple { get; set; } = true;
     public bool ReportIncludeCanal { get; set; } = true;
     public bool ReportIncludeExtra { get; set; } = true;
-    public bool ReportIncludeRecruitment { get; set; } = true;
-
     /// <summary>报表只输出特殊掉落物（物品模块配置的）</summary>
     public bool ReportOnlySpecial { get; set; } = false;
     #endregion
@@ -216,20 +211,6 @@ public class Configuration
 
     /// <summary>特殊掉落物勾选（缺省视为已勾选）</summary>
     public Dictionary<string, bool> ItemSpecial { get; set; } = new();
-    #endregion
-
-    #region 地图购买白名单（wiki 名称）与手动单价（G）
-    /// <summary>地图名称 -> 手动单价（G），键集合即自动记录白名单</summary>
-    public Dictionary<string, double> MapPrices { get; set; } = new()
-    {
-        { "陈旧的巨龙革地图", 5000 },        // G8
-        { "陈旧的瞪羚革地图", 8000 },        // G10
-        { "陈旧的缠尾蛟革地图", 10000 },     // G12
-        { "陈旧的金毗罗鳄革地图", 12000 },   // G14
-        { "陈旧的蛇牛革地图", 12000 },       // G15
-        { "陈旧的狞豹革地图", 15000 },       // G17
-        { "陈旧的卡冈图亚革地图", 24000 },   // G18
-    };
     #endregion
 
     /// <summary>历史分段记录（最多保留50条）</summary>

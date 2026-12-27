@@ -105,10 +105,6 @@ public static class ReportBuilder
             lines.Add($"额外：洋葱 {d.OnionSuccess}/{d.OnionFail}　宝团 {d.TuanSuccess}/{d.TuanFail}　大象 {d.ElephantSuccess}/{d.ElephantFail}");
         }
 
-        // 招募（6.7）
-        if (cfg.ReportIncludeRecruitment && !string.IsNullOrEmpty(d.RecruitmentText) && d.RecruitmentText != "无留言")
-            lines.Add($"招募信息：《 {d.RecruitmentText}》");
-
         // 掉落内容
         bool anyDrop = false;
         var global = ItemLine(Filter(cfg, d.Items));
@@ -121,12 +117,8 @@ public static class ReportBuilder
         }
         if (!anyDrop) lines.Add("暂无值钱掉落记录");
 
-        // 金币与盈亏
+        // 金币与盈亏（不暴露工资/传送费/买图明细）
         lines.Add($"系统金：{d.Gil:N0} G");
-        lines.Add($"工资支出：{d.WageCost(cfg):N0} G（{(cfg.WageModuleEnabled ? "推算" : "交易记录")}）");
-        lines.Add($"传送费：{d.TeleportCost:N0} G　购买地图：{d.MapPurchaseCost:N0} G");
-        if (cfg.WageModuleEnabled && cfg.AdditionalCost > 0)
-            lines.Add($"附加成本：{cfg.AdditionalCost * 10000:N0} G");
         double rev = d.CalculateRevenue(cfg), cost = d.CalculateCost(cfg), profit = rev - cost;
         lines.Add($"收入：{rev:N0} G　成本：{cost:N0} G　盈亏：{(profit >= 0 ? "+" : "")}{profit:N0} G");
 
