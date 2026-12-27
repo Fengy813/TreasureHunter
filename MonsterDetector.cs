@@ -13,35 +13,32 @@ namespace TreasureHunter;
 /// <summary>
 /// 三通道怪物感知系统 —— 对齐 ACT AddCombatant 语义的卫月实现。
 ///
-/// 通道① 托管API差集检测（推荐，最稳）
-///   每帧对比 IObjectTable 前后快照，新增=spawn/消失=despawn，等价「直接感知刷新」。
-///   不需要 Hook，不依赖任何特征值，版本升级不会挂。
+/// 通道① 托管API差集（辅助/兜底）
+///   每帧对比 IObjectTable 前后快照，新增=spawn，等价于直接感知刷新。
 ///
-/// 通道② 函数Hook（最接近 ACT AddCombatant）
-///   通过 ISigScanner 定位 AddCombatant 内部函数，
-///   用 Reloaded.Hooks 挂只读 detour，在事件发生瞬间拿到 ObjectID。
-///   需要维护特征值（版本更新时可能会变），仅在 Framework 线程操作、只读不改内存。
+/// 通道② 函数Hook —— 主采信源（最接近 ACT AddCombatant）
+///   ISigScanner 定位 + Reloaded.Hooks 只读 detour，事件瞬间拿到 ObjectID，
+///   需要维护特征值（版本更新时可能会变），只读不改内存。
 ///
-/// 通道③ 网络包（延迟最低）
-///   复用现有 PacketObserver 的 detour 点（ActorControl），额外监听 NpcSpawn 类 OP 码。
-///   能拿到服务端下发的完整字段，延迟最低，但 opcode 每版本会变。
+/// 通道③ 网络包 NpcSpawn（预留接口：opcode 语义校准后由包观察侧接线；当前未接入）
 ///
-/// 三层结果在 FlushAndCrossValidate 中取共识：≥2/3一致才交付给统计层。
-/// 单源结果仅落盘校准，不改写统计数据（与 HANDOFF 冲突→unknown 策略一致）。
+/// 仲裁：②命中即采信；②不可用时①兜底避免漏记；①/③差异仅提醒不丢数据。
 /// </summary>
 public class MonsterDetector : IDisposable
 {
     // ── 通道① 托管API差集 ──────────────────────────────────────────
     private Dictionary<ulong, DetectedNpc> _prevObjects = new();
+    private Dictionary<ulong, DetectedNpc> _currentObjects = new();
     private readonly IObjectTable _objects;
 
     // ── 通道② 函数Hook ──────────────────────────────────────────────
     private readonly ISigScanner _sigScanner;
+    private readonly IPluginLog _log;
     private Hook<AddCombatantDelegate>? _addCombatantHook;
-    private bool _hookEnabled;
+    private volatile bool _hookEnabled;
 
     // 特征值：定位 ffxiv_dx11.exe 中 AddCombatant 相关函数
-    // 备选方案：如果此签名失效，自动回退到通道①+③
+    // 失效则自动回退到通道①兜底
     private const string AddCombatantSignature = "48 89 5C 24 ?? 48 89 6C 24 ?? 48 89 74 24 ?? 57 48 83 EC 30 49 8B F8 8B F2";
 
     [UnmanagedFunctionPointer(CallingConvention.ThisCall)]
@@ -51,18 +48,23 @@ public class MonsterDetector : IDisposable
     private readonly ConcurrentQueue<DetectedNpc> _spawnQueue = new();
     private const int QueueCap = 256;
 
-    /// <summary>共识产出（≥2通道一致）</summary>
-    public IReadOnlyList<DetectedNpc> ConsensusSpawns => _consensus;
-    private readonly List<DetectedNpc> _consensus = new();
-    private readonly List<DetectedNpc> _pending = new();
+    /// <summary>本轮采信产出（②优先；②不可用时①兜底）</summary>
+    public IReadOnlyList<DetectedNpc> ConsensusSpawns => _accepted;
+    private readonly List<DetectedNpc> _accepted = new();
+    private readonly HashSet<ulong> _hookSeen = new();
+    private readonly Queue<(ulong id, DateTime at)> _recentHookIds = new();
+    private readonly Dictionary<ulong, DetectedNpc> _deferred = new();
+    private readonly List<string> _warnings = new();
+    private static readonly TimeSpan CrossWindow = TimeSpan.FromSeconds(2);
 
     // ── 统计 ────────────────────────────────────────────────────────
     public string Status { get; private set; } = "未启用";
     public string HookStatus { get; private set; } = "未挂载";
+    public bool HookActive => _hookEnabled && _addCombatantHook != null;
     public long DetectionsChannel1 { get; private set; }
     public long DetectionsChannel2 { get; private set; }
     public long DetectionsChannel3 { get; private set; }
-    public int ConsensusCount => _consensus.Count;
+    public int ConsensusCount => _accepted.Count;
 
     // ── 校准落盘路径 ────────────────────────────────────────────────
     private readonly string _capturePath;
@@ -76,6 +78,7 @@ public class MonsterDetector : IDisposable
     {
         _objects = objects;
         _sigScanner = sigScanner;
+        _log = log;
         _capturePath = System.IO.Path.Combine(configDir, "monster_detect_calib.jsonl");
     }
 
@@ -92,7 +95,7 @@ public class MonsterDetector : IDisposable
         // 通道① 始终启用（无依赖）
         // 通道② 尝试挂钩
         EnableHook();
-        // 通道③：通过 OnNetworkNpcSpawn 回调接收（由 PacketObserver 驱动）
+        // 通道③：预留 OnNetworkNpcSpawn 接口，待包级 NpcSpawn opcode 校准后接线
     }
 
     public void Disable()
@@ -100,14 +103,17 @@ public class MonsterDetector : IDisposable
         DisableHook();
         Status = "已停用";
         HookStatus = "已卸载";
-        _consensus.Clear();
-        _pending.Clear();
+        _accepted.Clear();
+        _hookSeen.Clear();
+        _recentHookIds.Clear();
+        _deferred.Clear();
+        _warnings.Clear();
     }
 
     /// <summary>
     /// 主线程每帧调用。
     /// 通道①：对比 IObjectTable 前后快照，产出 spawn/despawn 事件。
-    /// 消费队列中三通道的缓存事件，做交叉验证后交付共识结果。
+    /// 消费队列中三通道事件：②为主采信，①/③差异仅提醒。
     /// </summary>
     public void Tick()
     {
@@ -118,11 +124,19 @@ public class MonsterDetector : IDisposable
         FlushAndCrossValidate();
     }
 
-    /// <summary>取走本轮共识的怪物列表并清空</summary>
+    /// <summary>取走本轮采信的怪物列表并清空</summary>
     public List<DetectedNpc> DrainConsensus()
     {
-        var result = new List<DetectedNpc>(_consensus);
-        _consensus.Clear();
+        var result = new List<DetectedNpc>(_accepted);
+        _accepted.Clear();
+        return result;
+    }
+
+    /// <summary>取走本轮通道差异提醒（不影响记录）</summary>
+    public List<string> DrainWarnings()
+    {
+        var result = new List<string>(_warnings);
+        _warnings.Clear();
         return result;
     }
 
@@ -149,6 +163,7 @@ public class MonsterDetector : IDisposable
                 Event = "spawn",
             };
         }
+        _currentObjects = cur;
 
         // 新出现 = spawn
         foreach (var kv in cur)
@@ -159,16 +174,7 @@ public class MonsterDetector : IDisposable
                 DetectionsChannel1++;
             }
         }
-        // 消失 = despawn（记录但不入统计管线）
-        foreach (var kv in _prevObjects)
-        {
-            if (!cur.ContainsKey(kv.Key))
-            {
-                var despawned = kv.Value;
-                despawned.Event = "despawn";
-                // despawn 仅校准落盘，不入 spawn 队列
-            }
-        }
+        // 消失 = despawn（仅校准语义，不入 spawn 队列）
 
         while (_spawnQueue.Count > QueueCap) _spawnQueue.TryDequeue(out _);
         _prevObjects = cur;
@@ -186,7 +192,8 @@ public class MonsterDetector : IDisposable
             var addr = _sigScanner.ScanText(AddCombatantSignature);
             if (addr == IntPtr.Zero)
             {
-                HookStatus = "签名未命中（特征值需更新），仅通道①+③可用";
+                HookStatus = "签名未命中（特征值需更新），①物体表兜底";
+                _log.Warning("MonsterDetector: AddCombatant 签名未命中，回退通道①");
                 return;
             }
 
@@ -194,29 +201,39 @@ public class MonsterDetector : IDisposable
             _addCombatantHook.Activate();
             _hookEnabled = true;
             HookStatus = $"已挂载 @ 0x{addr:X}";
+            _log.Info($"MonsterDetector: AddCombatant hook 已挂载 @ 0x{addr:X}");
         }
         catch (Exception ex)
         {
             _addCombatantHook = null;
             _hookEnabled = false;
-            HookStatus = $"挂载失败: {ex.Message}，仅通道①+③可用";
+            HookStatus = $"挂载失败: {ex.Message}，①物体表兜底";
+            _log.Warning($"MonsterDetector: hook 挂载失败: {ex.Message}");
         }
     }
 
     private void DisableHook()
     {
-        try { _addCombatantHook?.Disable(); } catch { }
-        _addCombatantHook = null;
         _hookEnabled = false;
+        var hook = _addCombatantHook;
+        _addCombatantHook = null;
+        try { hook?.Disable(); } catch { }
     }
 
     private void OnAddCombatant(IntPtr thisPtr, uint objectId, IntPtr spawnData, uint flags)
     {
-        // 只读：只记录，不改内存；先无条件放行原函数
+        // 只读：只记录，不改内存。先缓存原函数委托，任何清理路径都不影响放行。
+        var original = _addCombatantHook?.OriginalFunction;
         try
         {
             if (_hookEnabled)
             {
+                lock (_hookSeen)
+                {
+                    _hookSeen.Add(objectId);
+                    _recentHookIds.Enqueue((objectId, DateTime.Now));
+                    while (_recentHookIds.Count > 512) _recentHookIds.Dequeue();
+                }
                 _spawnQueue.Enqueue(new DetectedNpc
                 {
                     ObjectId = objectId,
@@ -230,7 +247,8 @@ public class MonsterDetector : IDisposable
         {
             // 看门狗：Hook 内异常不吞原调用
         }
-        _addCombatantHook!.OriginalFunction(thisPtr, objectId, spawnData, flags);
+        if (original != null)
+            original(thisPtr, objectId, spawnData, flags);
     }
 
     // ════════════════════════════════════════════════════════════════
@@ -238,8 +256,9 @@ public class MonsterDetector : IDisposable
     // ════════════════════════════════════════════════════════════════
 
     /// <summary>
-    /// 由 PacketObserver 的 detour 回调中调用或通过 opcode 识别。
-    /// 调用时机：PacketObserver 识别到 NpcSpawn 类 OP 码时。
+    /// 预留接口：包级 NpcSpawn opcode 校准后由包观察侧调用。
+    /// 网络包可能早于物体表入表；名称在 Tick 时补全。
+    /// 当前无调用方（ActorControl 观察不含 NpcSpawn），不参与仲裁。
     /// </summary>
     public void OnNetworkNpcSpawn(ulong objectId)
     {
@@ -254,13 +273,26 @@ public class MonsterDetector : IDisposable
     }
 
     // ════════════════════════════════════════════════════════════════
-    // 交叉验证（共识引擎）
+    // 主采信仲裁（②优先，①兜底，③单独出现仅提醒）
     // ════════════════════════════════════════════════════════════════
 
     private void FlushAndCrossValidate()
     {
-        // 清空上一轮共识
-        _pending.Clear();
+        // 上一轮②命中但物体表尚未入表的，先重试补全
+        foreach (var kv in _deferred.ToList())
+        {
+            Enrich(kv.Value);
+            if (!string.IsNullOrEmpty(kv.Value.Name))
+            {
+                _accepted.Add(kv.Value);
+                _deferred.Remove(kv.Key);
+            }
+            else if ((DateTime.Now - kv.Value.DetectedAt).TotalSeconds > 5)
+            {
+                Warn($"②命中 {kv.Key:X8} 但5秒内无法补全名称，放弃");
+                _deferred.Remove(kv.Key);
+            }
+        }
 
         // 消费队列并按 ObjectID 分组
         var byId = new Dictionary<ulong, List<DetectedNpc>>();
@@ -271,34 +303,58 @@ public class MonsterDetector : IDisposable
             list.Add(npc);
         }
 
-        // 对每个 ObjectID 做共识判定
+        var now = DateTime.Now;
+        lock (_hookSeen)
+        {
+            while (_recentHookIds.Count > 0 && now - _recentHookIds.Peek().at > CrossWindow)
+                _recentHookIds.Dequeue();
+        }
+
+        // 对每个 ObjectID：②命中即采信；否则①兜底；③单独出现只提醒
         foreach (var kv in byId)
         {
             var detections = kv.Value;
-            // 统计各通道是否参与
             var ch1 = detections.Any(d => d.Source == "managed_diff");
             var ch2 = detections.Any(d => d.Source == "hook_addcombatant");
             var ch3 = detections.Any(d => d.Source == "packet_npcspawn");
-            var voteCount = (ch1 ? 1 : 0) + (ch2 ? 1 : 0) + (ch3 ? 1 : 0);
+            bool hookRecent;
+            lock (_hookSeen) hookRecent = _hookSeen.Contains(kv.Key) || _recentHookIds.Any(x => x.id == kv.Key);
+            ch2 |= hookRecent;
 
-            // 从 managed_diff 补全字段（通道②/③只有 ObjectID）
-            var primary = detections.Find(d => d.Source == "managed_diff")
+            var primary = detections.Find(d => d.Source == "hook_addcombatant")
+                       ?? detections.Find(d => d.Source == "managed_diff")
                        ?? detections[0];
-            primary.ConsensusVotes = voteCount;
+            Enrich(primary);
+            primary.ConsensusVotes = (ch1 ? 1 : 0) + (ch2 ? 1 : 0) + (ch3 ? 1 : 0);
             primary.Channel1 = ch1;
             primary.Channel2 = ch2;
             primary.Channel3 = ch3;
 
-            if (voteCount >= 2 || (voteCount == 1 && ch1))
+            if (ch2)
             {
-                // ≥2 通道共识 或 仅通道①（managed_diff 最可靠）
+                primary.Source = "hook_addcombatant";
                 primary.Consensus = true;
-                _consensus.Add(primary);
+                if (string.IsNullOrEmpty(primary.Name))
+                {
+                    primary.DetectedAt = now;
+                    _deferred[kv.Key] = primary;
+                }
+                else
+                {
+                    _accepted.Add(primary);
+                    if (!ch1) Warn($"②已采信 {primary.Name}({kv.Key:X8})，①物体表暂未见（仅提醒）");
+                }
             }
-            else
+            else if (ch1)
             {
-                // 单源且非通道①：仅校准落盘
-                primary.Consensus = false;
+                primary.Source = "managed_diff";
+                primary.Consensus = true;
+                _accepted.Add(primary);
+                if (HookActive) Warn($"②未见 {primary.Name}({kv.Key:X8})，暂用①记录（仅提醒）");
+            }
+            else if (ch3)
+            {
+                Warn($"③见到 {kv.Key:X8} 但②/①未确认，仅校准不记录");
             }
 
             // 校准落盘
@@ -314,13 +370,39 @@ public class MonsterDetector : IDisposable
                         kind = primary.Kind,
                         ownerId = primary.OwnerId,
                         sources = new { ch1, ch2, ch3 },
-                        votes = voteCount,
+                        votes = primary.ConsensusVotes,
                         consensus = primary.Consensus,
                     }) + "\n");
                 }
                 catch { }
             }
         }
+    }
+
+    private void Enrich(DetectedNpc npc)
+    {
+        if (!string.IsNullOrEmpty(npc.Name)) return;
+        if (_currentObjects.TryGetValue(npc.ObjectId, out var cur) && cur != null)
+        {
+            npc.Name = cur.Name;
+            npc.Kind = cur.Kind;
+            npc.OwnerId = cur.OwnerId;
+            return;
+        }
+        // fallback: iterate object table
+        foreach (var obj in _objects)
+        {
+            if (obj == null || obj.GameObjectId != npc.ObjectId) continue;
+            npc.Name = obj.Name?.TextValue ?? "";
+            npc.Kind = (byte)obj.ObjectKind;
+            npc.OwnerId = obj.OwnerId;
+            return;
+        }
+    }
+
+    private void Warn(string msg)
+    {
+        if (_warnings.Count < 32) _warnings.Add(msg);
     }
 
     public void Dispose()
@@ -342,6 +424,7 @@ public class DetectedNpc
     public uint OwnerId;
     public string Source = "";
     public string Event = "spawn";
+    public DateTime DetectedAt = DateTime.Now;
 
     // 交叉验证结果
     public bool Consensus;

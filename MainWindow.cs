@@ -679,8 +679,12 @@ public class MainWindow : Window, IDisposable
                     ImGui.TableNextColumn(); ImGui.Text(ly.chosen_door ?? "-");
                     ImGui.TableNextColumn(); ImGui.Text(ly.success == null ? "进行中" : ly.success is bool b ? (b ? "成功" : "失败") : ly.success.ToString()!);
                     ImGui.TableNextColumn();
-                    if (ly.cross_ok) ImGui.TextColored(GoodGreen, "通过");
-                    else ImGui.TextColored(BadRed, string.Join("/", ly.cross_issues));
+                    if (!ly.cross_ok)
+                        ImGui.TextColored(BadRed, string.Join("/", ly.cross_issues));
+                    else if (ly.cross_warnings.Count > 0)
+                        ImGui.TextColored(Butter, "已记录·" + string.Join("/", ly.cross_warnings));
+                    else
+                        ImGui.TextColored(GoodGreen, "通过");
                 }
                 ImGui.EndTable();
             }
@@ -838,7 +842,9 @@ public class MainWindow : Window, IDisposable
             ImGui.TextColored(BadRed, "规范校验: " + string.Join("；", _plugin.Api.LastValidation));
         else
             ImGui.TextColored(GoodGreen, "规范校验: 通过（schema2/注册表/字段/限额）");
-        ImGui.TextColored(SubText, "监控=聊天日志(层边界/钥匙/开门/战利品/强欲/宝箱)+对象表(怪物/门候选)；层归属以开门日志为准");
+        ImGui.TextColored(SubText, $"怪物感知: {_plugin.MonsterDetector.Status}　②Hook: {_plugin.MonsterDetector.HookStatus}");
+        ImGui.TextColored(SubText, "②函数Hook为主采信；①物体表/③网络包差异仅提醒，不再因单源/无宝箱佐证而丢层");
+        ImGui.TextColored(SubText, "监控=聊天日志(层边界/钥匙/开门/战利品/强欲/宝箱)+对象表(门候选)；层归属以开门日志为准");
         ImGui.Spacing();
         if (UiUtil.Button("连接测试", U)) _ = _plugin.Api.TestConnectAsync();
         ImGui.SameLine();

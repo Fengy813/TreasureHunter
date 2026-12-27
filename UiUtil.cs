@@ -46,7 +46,9 @@ public static class UiUtil
     {
         float w = Math.Min(cap * u, TextWidth(s ?? "", minW, 26 * u));
         ImGui.PushItemWidth(w);
-        bool ch = ImGui.InputText(id, ref s, max);
+        string tmp = s ?? "";
+        bool ch = ImGui.InputText(id, ref tmp, max);
+        if (ch) s = tmp;
         ImGui.PopItemWidth();
         return ch;
     }
@@ -86,7 +88,7 @@ public static class UiUtil
 
     /// <summary>
     /// 全量主题推送：覆盖所有 ImGuiCol 与关键 ImGuiStyleVar，
-    /// 使插件观感完全独立于卫月全局样式（同 MissFisher 等插件的做法）
+    /// 使插件观感完全独立于卫月全局样式
     /// </summary>
     public static int PushFullTheme(ThemePalette t)
     {

@@ -11,20 +11,27 @@ public static class NativeChat
 {
     public static unsafe bool TrySendNative(string command)
     {
+        Utf8String* s = null;
         try
         {
             var ui = UIModule.Instance();
             if (ui == null) return false;
             var shell = ui->GetRaptureShellModule();
             if (shell == null) return false;
-            var s = Utf8String.FromString(command);
+            s = Utf8String.FromString(command);
+            if (s == null) return false;
             shell->ExecuteCommandInner(s, ui);
-            s->Dtor();
             return true;
         }
         catch
         {
             return false;
+        }
+        finally
+        {
+            // Dtor(true) 释放内部缓冲并归还非托管内存，避免每次发送泄漏
+            if (s != null)
+                s->Dtor(true);
         }
     }
 }

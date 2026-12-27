@@ -113,11 +113,11 @@ public static class ReportBuilder
         bool anyDrop = false;
         var global = ItemLine(Filter(cfg, d.Items));
         if (global.Length > 0) { lines.Add($"本次掉落内容：{global}"); anyDrop = true; }
-        foreach (var key in new[] { "G10", "G12", "G14", "G15", "G17", "G18" })
+        foreach (var key in new[] { "G8", "G10", "G12", "G14", "G15", "G17", "G18", "绿图" })
         {
             if (!d.Tiers.TryGetValue(key, out var t)) continue;
             var line = ItemLine(Filter(cfg, t.Items));
-            if (line.Length > 0) { lines.Add($"本次{key}掉落内容：{line}"); anyDrop = true; }
+            if (line.Length > 0) { lines.Add($"本次{TreasureData.TierMapName(key)}掉落内容：{line}"); anyDrop = true; }
         }
         if (!anyDrop) lines.Add("暂无值钱掉落记录");
 

@@ -2,7 +2,7 @@
 bin/
 obj/
 out/
-dist/
+# 注意：dist/ 是 CI 发布源（release.yml 从 dist 打包），必须入库，不可忽略
 
 # IDE
 .vs/

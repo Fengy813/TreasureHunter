@@ -50,6 +50,7 @@ public sealed class Plugin : IDalamudPlugin
     private readonly PacketObserver _observer;
     private readonly MonsterDetector _monsterDetector;
     private DateTime _lastRec = DateTime.MinValue;
+    private DateTime _lastChannelWarn = DateTime.MinValue;
     private HashSet<ulong> _prevDoorIds = new();
     private string? _lastWlMap;
     private HashSet<ulong> _prevNpcIds = new();
@@ -80,7 +81,6 @@ public sealed class Plugin : IDalamudPlugin
         IObjectTable objectTable,
         ITargetManager targetManager,
         IPartyList partyList,
-        IGameInteropProvider gameInteropProvider,
         ISigScanner sigScanner,
         ITextureProvider textureProvider)
     {
@@ -435,18 +435,26 @@ public sealed class Plugin : IDalamudPlugin
         if ((DateTime.Now - _lastRec).TotalMilliseconds < 200) return;
         _lastRec = DateTime.Now;
 
-        // ── 三通道怪物感知：Tick 消费并交付共识 ──
+        // ── 三通道怪物感知：②主采信，①/③差异仅提醒 ──
         _monsterDetector.Tick();
+        foreach (var w in _monsterDetector.DrainWarnings())
+        {
+            if ((DateTime.Now - _lastChannelWarn).TotalSeconds < 5) continue;
+            _lastChannelWarn = DateTime.Now;
+            _chatGui.Print($"[挖宝会计] 通道提醒: {w}");
+            break;
+        }
         var npcs = _monsterDetector.DrainConsensus();
         foreach (var npc in npcs)
         {
-            if (npc.Kind == (byte)Dalamud.Game.ClientState.Objects.Enums.ObjectKind.BattleNpc)
-            {
-                var name = npc.Name;
-                if (_data.IsSpecialName(name)) _data.SiteSpecial(name, npc.ObjectId);
-                else if (((uint)npc.ObjectId >> 28) == 4 && npc.OwnerId == 0)
-                    _data.SiteMonsterAny(name, npc.ObjectId);
-            }
+            if (string.IsNullOrEmpty(npc.Name)) continue;
+            // ②可能早于物体表入表；有名字即按 BattleNpc 规则过滤（ID前缀4/无主人）
+            if (npc.Kind != 0 && npc.Kind != (byte)Dalamud.Game.ClientState.Objects.Enums.ObjectKind.BattleNpc)
+                continue;
+            var name = npc.Name;
+            if (_data.IsSpecialName(name)) _data.SiteSpecial(name, npc.ObjectId);
+            else if (((uint)npc.ObjectId >> 28) == 4 && npc.OwnerId == 0)
+                _data.SiteMonsterAny(name, npc.ObjectId);
         }
         // 额外的门/目标检测仍走 ObjectTable 全表遍历
         try
@@ -509,13 +517,14 @@ public sealed class Plugin : IDalamudPlugin
     }
 
     public PacketObserver Observer => _observer;
+    public MonsterDetector MonsterDetector => _monsterDetector;
 
     public int SitePendingCount => _api.PendingCount;
 
-    /// <summary>只保留已结算且已选门的层，避免污染站点数据库</summary>
+    /// <summary>保留有门/有内容的层；空层丢弃。交叉差异仅提醒不删层</summary>
     private void EnqueueSiteTask(TreasureData.SiteTask t)
     {
-        t.layers.RemoveAll(l => l.chosen_door == null || l.success == null);
+        t.layers.RemoveAll(l => !l.cross_ok);
         if (t.layers.Count == 0) return;
         t.plugin_version = typeof(Plugin).Assembly.GetName().Version?.ToString() ?? "";
         t.nickname = _config.SiteContributor;

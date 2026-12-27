@@ -462,6 +462,10 @@ public class SettingsWindow : Window, IDisposable
     private double _newItemBonus;
     private string _newItemTier = "G18";
 
+    // 工资反推计算器输入（跨帧持久，避免每帧重置导致无法输入）
+    private int _calcTotalMaps = 50;
+    private double _calcTotalWage = 200;
+
     private void DrawWageSettings()
     {
         ImGui.TextColored(TextColor, "工资计算模块");
@@ -499,17 +503,17 @@ public class SettingsWindow : Window, IDisposable
         ImGui.TextColored(TextColor, "工资计算器");
         ImGui.TextColored(SubText, "由「一车总图 + 每人总工资」反推每人每图工资:");
 
-        int totalMaps = 50;
-        double totalWage = 200;
         ImGui.TextColored(TextColor, "一车总图:");
         ImGui.SameLine();
-        UiUtil.InputInt("##CalcTotalMaps", ref totalMaps, 60 * U, U);
+        if (UiUtil.InputInt("##CalcTotalMaps", ref _calcTotalMaps, 60 * U, U))
+            _calcTotalMaps = Math.Max(0, _calcTotalMaps);
         ImGui.TextColored(TextColor, "每人总工资（万G）:");
         ImGui.SameLine();
-        UiUtil.InputDouble("##CalcTotalWage", ref totalWage, "%.0f", 90 * U, U, 10, 50);
-        if (totalMaps > 0)
+        if (UiUtil.InputDouble("##CalcTotalWage", ref _calcTotalWage, "%.0f", 90 * U, U, 10, 50))
+            _calcTotalWage = Math.Max(0, _calcTotalWage);
+        if (_calcTotalMaps > 0)
         {
-            double perMap = totalWage / totalMaps;
+            double perMap = _calcTotalWage / _calcTotalMaps;
             ImGui.TextColored(Mint, $"→ 每人每图: {perMap:F1} 万G");
             ImGui.SameLine();
             if (ImGui.SmallButton("应用"))

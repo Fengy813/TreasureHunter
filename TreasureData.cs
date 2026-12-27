@@ -556,6 +556,8 @@ public class TreasureData
         public string? plate_rule;
         public bool cross_ok;
         public List<string> cross_issues = new();
+        /// <summary>辅证差异提醒（不影响入队，仅展示/溯源）</summary>
+        public List<string> cross_warnings = new();
         public List<string> dir_sources = new();
         public List<string> result_sources = new();
     }
@@ -999,22 +1001,23 @@ public class TreasureData
     {
         if (_siteLayer != null)
         {
-            // 全面交叉验证：方向/结果需多源一致；层号/物品/时间线核对
+            // 主采信：已有选门/结果即记录；单源/层号/宝箱佐证差异仅提醒，不再一票否决
+            var warnings = new List<string>();
             var issues = new List<string>();
-            var dirOk = _siteLayer.chosen_door == null
-                || _dirSources.Count >= 2
-                || (_dirSources.Contains("state") && _dirSources.Contains("chat"))
-                || (_dirSources.Contains("manual") && _dirSources.Contains("state"));
-            if (!dirOk) issues.Add("方向单源/冲突");
-            var resOk = _siteLayer.success is bool
-                && (_resSources.Count >= 2 || (_resSources.Contains("state") && _resSources.Contains("chat")));
-            if (_siteLayer.success == null && _siteLayer.chosen_door != null) issues.Add("结果未决");
-            else if (!resOk && _siteLayer.success is bool) issues.Add("结果单源");
-            if (_chatOrdinal != 0 && _chatOrdinal != _siteLayer.layer_num) issues.Add($"层号不符(聊天{_chatOrdinal})");
-            if (_siteLayer.items.Count > 0 && !_cofferOpened) issues.Add("物品无宝箱事件佐证");
-            if ((DateTime.Now - _layerStart).TotalSeconds < 3) issues.Add("层时长异常");
-            _siteLayer.cross_ok = issues.Count == 0;
+            if (_siteLayer.chosen_door != null && _dirSources.Count < 2)
+                warnings.Add("方向单源（已按主采信记录）");
+            if (_siteLayer.success is bool && _resSources.Count < 2)
+                warnings.Add("结果单源（已按主采信记录）");
+            if (_chatOrdinal != 0 && _chatOrdinal != _siteLayer.layer_num)
+                warnings.Add($"层号不符(聊天{_chatOrdinal})");
+            if (_siteLayer.items.Count > 0 && !_cofferOpened)
+                warnings.Add("物品无宝箱事件佐证（仍记录）");
+            if ((DateTime.Now - _layerStart).TotalSeconds < 3)
+                warnings.Add("层时长偏短");
+            if (_siteLayer.success == null && _siteLayer.chosen_door != null)
+                issues.Add("结果未决");
             _siteLayer.cross_issues = issues;
+            _siteLayer.cross_warnings = warnings;
             _siteLayer.dir_sources = _dirSources.ToList();
             _siteLayer.result_sources = _resSources.ToList();
             if (_siteTask!.mode == "plate")
@@ -1022,11 +1025,23 @@ public class TreasureData
                 if (_siteLayer.plate_opened && _siteLayer.plate_result == null)
                     _siteLayer.plate_result = ok ? "success" : "fail";
                 _siteLayer.cross_ok = _siteLayer.plate_opened;
-                if (!_siteLayer.plate_opened) _siteLayer.cross_issues = new List<string> { "plate未开启" };
+                if (!_siteLayer.plate_opened)
+                {
+                    _siteLayer.cross_issues = new List<string> { "plate未开启" };
+                    _siteLayer.cross_warnings = new List<string>();
+                }
             }
-            else if (_siteLayer.chosen_door != null && _siteLayer.success == null)
+            else
             {
-                _siteLayer.success = ok;
+                if (_siteLayer.chosen_door != null && _siteLayer.success == null)
+                    _siteLayer.success = ok;
+                // 有门或有内容即可入本地记录/待传；真正空层仍丢弃
+                _siteLayer.cross_ok = _siteLayer.chosen_door != null
+                    || _siteLayer.monsters.Count > 0
+                    || _siteLayer.special_monsters.Count > 0
+                    || _siteLayer.items.Count > 0;
+                if (!_siteLayer.cross_ok)
+                    _siteLayer.cross_issues = new List<string> { "空层" };
             }
         }
         if (_siteLayer != null) _siteTask!.layers.Add(_siteLayer);

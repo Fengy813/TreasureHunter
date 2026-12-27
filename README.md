@@ -56,7 +56,7 @@
 | 宝库观测站 | 开放API schema v2 通道已备(X-API-Key 内嵌混淆)＋recommend.php 建议；**测试期上传硬锁(开关置灰/常量闸门)，仅本地暂存/导出**；解禁改 SiteApi.UploadAllowed=true |
 | 采集对齐规范 | 同房间门对判向(ΔY/Z≤5,ΔX≤80,1.5同门,2.0误差)→发光兜底→旧阈值；保送恒false；钥匙后停收普通怪(ID以4开头/无主人)；代表怪=首怪+monster_id；物品去后缀/黑名单/2.5s去重；30s unknown/60s 空选状态机；plate模式采集；deep_split；2s日志去重；贡献同意前置 |
 | 门状态机(A) | 200ms 物体表盯门状态翻转/消失=开门精确到实体；陷阱spawn/二门翻转/35s窗定fail；聊天降为交叉校验，冲突→unknown；不新增钩子面 |
-| 全面交叉验证 | 方向/结果多源一致、层号/物品/时长核对；逐层表显示通过/问题；仅cross_ok层入payload；**测试期上传硬锁(UploadAllowed=false)，交叉验证仅本地生效** |
+| 采集主采信 | 有门/有内容即记录；方向/结果单源、层号不符、无宝箱佐证等差异降级为提醒(warnings)不再丢层；逐层表显示 通过/已记录·提醒/问题；空层与结果未决仍不入payload；**测试期上传硬锁(UploadAllowed=false)** |
 | 宝箱播报内容 | 开启宝箱后发送**本站选门建议**({advice})，可加{items}；无样本时提示暂无 |
 | 标定快照(D) | 物体差分(spawn/remove/state)+聊天时间线落盘 jsonl，供离线对照锁语义；开关默认关；**所有修改面向全部10张登记副本** |
 | 全地图泛化 | 特殊怪=按地图内置表∪站点allowed_specials动态白名单；怪物ID前缀/无主人过滤全图通用；门room-pair全图通用；G10专属名单残留已清除 |
@@ -132,7 +132,7 @@ dotnet build
 1. 双击 `pack-release.bat`（编译 + 刷新 `dist/` 与 `icon.png`）
 2. 提交 `dist/`、`icon.png` 及源码改动
 3. 过渡期：同时提交根目录 `TreasureHunter.zip`（pack-release 后手动压缩 dist 或沿用现有包），玩家即可安装
-4. `git tag v1.6.0 && git push --tags` → GitHub Actions 自动打包 `dist/` 发布 Release；之后可将下载链切回 Releases
+4. `git tag vX.Y.Z && git push --tags`（X.Y.Z 为当前版本号）→ GitHub Actions 自动打包 `dist/` 发布 Release；之后可将下载链切回 Releases
 > 无 git 时也可网页操作：上传改动后在 Releases 页手动新建 release 并上传 zip（资产名必须为 TreasureHunter.zip）。
 > 网页上传提示：拖**单个文件**最稳；拖文件夹后务必确认仓库中子文件齐全。
 
@@ -149,13 +149,19 @@ dotnet build
     ├── TreasureHunter.json    # 卫月插件清单
     ├── Plugin.cs              # 入口：命令/窗口/事件/导出/发送
     ├── Configuration.cs       # 配置与分段快照模型
-    ├── TreasureData.cs        # 统计引擎
+    ├── TreasureData.cs        # 统计引擎 + 观测站采集状态机/交叉验证
     ├── LogParser.cs           # 聊天日志正则状态机
+    ├── MonsterDetector.cs     # 三通道怪物感知（②Hook主采信/①物体表兜底/③预留）
+    ├── PacketObserver.cs      # ActorControl 只读观察（知情同意+版本闸门+看门狗）
+    ├── SiteApi.cs             # 观测站开放API（schema2校验/队列/硬锁/建议）
     ├── ReportBuilder.cs       # 整合版报表生成
     ├── PostNamazuBridge.cs    # 邮差 IPC/HTTP 桥接
+    ├── NativeChat.cs          # 内置原生小队发送（游戏Shell，免邮差）
     ├── PriceService.cs        # Universalis 市价服务
     ├── Theme.cs               # 碧蓝档案/终末地 主题调色板
-    ├── MainWindow.cs          # 主面板（四分页）
+    ├── UiUtil.cs              # 自适应输入控件/全量主题推送
+    ├── AvatarUtil.cs          # 头像圆形裁剪适配
+    ├── MainWindow.cs          # 主面板（六分页）
     ├── SettingsWindow.cs      # 设置面板（五分页）
     ├── FloatBallWindow.cs     # 可拖拽/缩放悬浮球
     └── Assets/                # 内置图标与悬浮球贴图（嵌入DLL）

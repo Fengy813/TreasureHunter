@@ -26,7 +26,7 @@ public unsafe class PacketObserver : IDisposable
     private readonly IPluginLog _log;
     private readonly string _capturePath;
     private IHook<ActorControlDelegate>? _hook;
-    private readonly ConcurrentQueue<string> _queue = new();
+    private readonly ConcurrentQueue<(DateTime t, uint a1, uint a2, uint a3, uint a4, uint a5, uint a6, uint a7)> _queue = new();
     private const int QueueCap = 4096;
     private int _faults;
 
@@ -75,24 +75,23 @@ public unsafe class PacketObserver : IDisposable
 
     public void Disable()
     {
-        try { _hook?.Disable(); } catch { }
+        var hook = _hook;
         _hook = null;
+        try { hook?.Disable(); } catch { }
         Status = "已停用";
     }
 
     private void Detour(uint a1, uint a2, uint a3, uint a4, uint a5, uint a6, uint a7, uint a8, uint a9, uint a10, ulong a11, byte a12)
     {
-        // 只读：先无条件放行原函数，任何情况下不改包
+        // 只读：先缓存原函数委托再记录；热路径仅入队原始值，不做序列化/分配字符串。
+        // 任何清理路径（看门狗/Dispose）都不影响放行原函数。
+        var original = _hook?.OriginalFunction;
         try
         {
             if (_cfg.PacketObserveEnabled && _faults == 0)
             {
                 if (_queue.Count >= QueueCap) _queue.TryDequeue(out _);
-                _queue.Enqueue(JsonConvert.SerializeObject(new
-                {
-                    t = DateTime.Now.ToString("HH:mm:ss.fff"),
-                    cat = a1, id = a2, r = a3, p3 = a4, p4 = a5, p5 = a6, p6 = a7,
-                }));
+                _queue.Enqueue((DateTime.Now, a1, a2, a3, a4, a5, a6, a7));
                 Captured++;
             }
         }
@@ -101,7 +100,8 @@ public unsafe class PacketObserver : IDisposable
             _faults++;
             Disable(); // 看门狗：异常立即卸载
         }
-        _hook!.OriginalFunction(a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12);
+        if (original != null)
+            original(a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12);
     }
 
     /// <summary>主线程消费：原始落盘（校准用），不改写统计</summary>
@@ -110,7 +110,12 @@ public unsafe class PacketObserver : IDisposable
         if (_cfg.PacketObserveEnabled && _hook == null && _faults == 0) Enable();
         if (!_cfg.PacketRawCapture) { while (_queue.TryDequeue(out _)) { } return; }
         var sb = new StringBuilder();
-        while (_queue.TryDequeue(out var line)) sb.AppendLine(line);
+        while (_queue.TryDequeue(out var e))
+            sb.AppendLine(JsonConvert.SerializeObject(new
+            {
+                t = e.t.ToString("HH:mm:ss.fff"),
+                cat = e.a1, id = e.a2, r = e.a3, p3 = e.a4, p4 = e.a5, p5 = e.a6, p6 = e.a7,
+            }));
         if (sb.Length == 0) return;
         try { File.AppendAllText(_capturePath, sb.ToString()); }
         catch (Exception ex) { _log.Debug($"包落盘失败: {ex.Message}"); }
