@@ -188,6 +188,7 @@ public class TreasureData
         ReachedBottom = ZpBossDown = XmBossDown = ElephantDown = false;
         CurrentDoorPath.Clear(); CurrentPortalFloors.Clear(); LayerRuns.Clear();
         _siteHistory.Clear(); _siteTask = null; _siteLayer = null; _lastSiteTask = null; _siteSeq = 0;
+        _plateMagicCount = 0; _doorGateCount = 0;
         Events.Clear();
         StartTime = DateTime.Now;
         _accum = TimeSpan.Zero;
@@ -629,6 +630,8 @@ public class TreasureData
     private int _chatOrdinal;
     private int _echoOrdinal;
     private int _hudOrdinal;
+    private int _plateMagicCount;
+    private int _doorGateCount;
     /// <summary>深层(G10_DEEP)中门 X 锚点：进入副本后由门候选动态铆钉，小于=左、大于=右</summary>
     private float? _deepMidX;
     /// <summary>副本序号计数器（第几张图，第一个副本=1，之后累加；deep_split 继承）</summary>
@@ -912,12 +915,16 @@ public class TreasureData
         if (_siteLayer != null)
         {
             _siteDoors[id] = new Vector3(x, y, z);
-            // 坐标定位层数：门 Y=100→第1层，每 50 递减一层（Y=50→2 / 0→3 / -50→4 / -100→5）
-            var coordLayer = (int)Math.Round((100f - y) / 50f) + 1;
-            if (coordLayer >= 1 && coordLayer != _siteLayer.layer_num)
+            // 坐标定位层数：仅门图(door)使用，门 Y=100→第1层，每 50 递减一层（Y=50→2 / 0→3 / -50→4 / -100→5）
+            // 神殿(plate)无门，不得用坐标定位（交互物 EventObj 会被误当门候选导致层数错误）
+            if (_siteTask?.mode == "door")
             {
-                _siteLayer.layer_num = coordLayer;
-                _siteLayerNum = coordLayer;
+                var coordLayer = (int)Math.Round((100f - y) / 50f) + 1;
+                if (coordLayer >= 1 && coordLayer != _siteLayer.layer_num)
+                {
+                    _siteLayer.layer_num = coordLayer;
+                    _siteLayerNum = coordLayer;
+                }
             }
             // 深层(G10_DEEP)：进入副本后首次集齐 3 扇门时，用中位 X 铆钉为中门锚点（小于=左，大于=右）
             if (_siteTask?.map_id == "G10_DEEP" && _deepMidX == null && _siteDoors.Count >= 3)
@@ -1000,6 +1007,7 @@ public class TreasureData
         _siteGlow = null;
         _flipTime = DateTime.MinValue;
         _deepMidX = null; // 深层中门锚点：进入副本时重置，随门候选动态铆钉
+        _plateMagicCount = 0; _doorGateCount = 0;
     }
 
     /// <summary>层→开放API地图注册表</summary>
@@ -1138,6 +1146,22 @@ public class TreasureData
         if (_siteLayer != null) _siteLayer.plate_summon = summon;
     }
 
+    /// <summary>神殿召唤魔法阵启动（默语）：递增召唤次数，作为 echo 层数信号</summary>
+    public void SitePlateMagic()
+    {
+        if (_siteTask?.mode != "plate") return;
+        _plateMagicCount++;
+        SiteLayerHint(_plateMagicCount, "echo");
+    }
+
+    /// <summary>门图栅栏被打开（默语）：递增开门次数，作为 echo 层数信号</summary>
+    public void SiteDoorGateOpened()
+    {
+        if (_siteTask?.mode != "door") return;
+        _doorGateCount++;
+        SiteLayerHint(_doorGateCount, "echo");
+    }
+
     /// <summary>记录当前层开门结果网络包预测（优先于状态机判定）</summary>
     public void SiteSetGateForecast(bool success)
     {
@@ -1180,8 +1204,14 @@ public class TreasureData
             _siteLayer.result_sources = _resSources.ToList();
             if (_siteTask!.mode == "plate")
             {
-                if (_siteLayer.plate_opened && _siteLayer.plate_result == null)
-                    _siteLayer.plate_result = ok == true ? "success" : ok == false ? "fail" : "unknown";
+                if (_siteLayer.plate_opened)
+                {
+                    if (_siteLayer.plate_result == null)
+                        _siteLayer.plate_result = ok == true ? "success" : ok == false ? "fail" : "unknown";
+                    // 同步 DoorResult，供逐层表"结果"栏显示（不再恒为"进行中"）
+                    if (_siteLayer.success == DoorResult.Pending)
+                        _siteLayer.success = ok == true ? DoorResult.Success : ok == false ? DoorResult.Fail : DoorResult.Unknown;
+                }
                 _siteLayer.cross_ok = _siteLayer.plate_opened;
                 if (!_siteLayer.plate_opened)
                 {

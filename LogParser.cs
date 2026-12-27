@@ -69,6 +69,9 @@ public class LogParser : IDisposable
     private static readonly Regex GreedRx = new(@"强欲陷阱发动了", RegexOptions.Compiled);
     private static readonly Regex GreedBoomRx = new(@"强欲陷阱.*爆炸|陷阱爆炸了", RegexOptions.Compiled);
     private static readonly Regex TrapForceRx = new(@"陷阱发动.*被强制传送出宝物库", RegexOptions.Compiled);
+    private static readonly Regex PlateMagicRx = new(@"启动了召唤魔法阵", RegexOptions.Compiled);
+    private static readonly Regex PlateSummonNumRx = new(@"第\s*([一二三四五六七\d]+)\s*/\s*5\s*召唤", RegexOptions.Compiled);
+    private static readonly Regex DoorGateRx = new(@"陷阱发动，栅栏被打开了", RegexOptions.Compiled);
     private static readonly Regex CofferRx = new(@"开启了宝箱|宝箱被打开了", RegexOptions.Compiled);
     private static readonly Regex LayerCountdownRx = new(@"距离?第(?<ord>[一二三四五六七八九十\d]+)闸区(?:被)?封锁还有", RegexOptions.Compiled);
     private static readonly Regex SiteGlowRx = new(@"(左侧|右侧|中间)的门发光了", RegexOptions.Compiled);
@@ -347,14 +350,22 @@ public class LogParser : IDisposable
             return;
         }
 
+        // ---- 神殿任务情报层数："第 N/5 召唤" 括号数字（hud 层数信号）----
+        var pn = PlateSummonNumRx.Match(text);
+        if (pn.Success)
+        {
+            if (int.TryParse(TreasureData.NormalizeRouteDigits(pn.Groups[1].Value), out var ord))
+                _data.SiteLayerHint(ord, "hud");
+            return;
+        }
+
         // ---- 全神殿计算 ----
         var fr = FloorRitual.Match(text);
         if (fr.Success)
         {
             var yishi = fr.Groups["yishi"].Value;
             if (yishi == "召唤式变动") _data.SiteTransform();
-            else if (_data.SiteModePlate) _data.SitePlateOpen(); // 召唤式变动是层级改写，不换层
-            _data.SiteSetSummon(yishi); // 转盘召唤结果写入逐层（按副本记录）
+            _data.SiteSetSummon(yishi); // 记录召唤类型，不换层（换层由"启动了召唤魔法阵"驱动）
             if (FloorMap.TryGetValue(yishi, out var cat))
             {
                 _data.AddFloor(cat);
@@ -443,6 +454,19 @@ public class LogParser : IDisposable
         {
             if (RecentDup(text)) return;
             _data.SiteKey();
+            return;
+        }
+        if (PlateMagicRx.IsMatch(text))
+        {
+            if (RecentDup(text)) return;
+            _data.SitePlateOpen();   // 神殿召唤魔法阵启动 → 换层
+            _data.SitePlateMagic();  // 递增 echo 层数信号（交替验证）
+            return;
+        }
+        if (DoorGateRx.IsMatch(text))
+        {
+            if (RecentDup(text)) return;
+            _data.SiteDoorGateOpened(); // 门图栅栏被打开（echo 层数信号）
             return;
         }
         if (GreedRx.IsMatch(text))
