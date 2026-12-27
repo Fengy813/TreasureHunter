@@ -813,13 +813,13 @@ public class MainWindow : Window, IDisposable
         ImGui.Spacing();
 
         bool up = _config.SiteUploadEnabled;
-        ImGui.BeginDisabled(!SiteApi.UploadAllowed || !_config.CrossValidateFull);
+        ImGui.BeginDisabled(!SiteApi.UploadAllowed);
         if (ImGui.Checkbox("自动上传（出本即传；关闭=手动模式）", ref up)) _config.SiteUploadEnabled = up;
         ImGui.EndDisabled();
         bool xv = _config.CrossValidateFull;
         if (ImGui.Checkbox("全面交叉验证（开启后才允许打开上传开关）", ref xv)) _config.CrossValidateFull = xv;
-        if (!_config.CrossValidateFull)
-            ImGui.TextColored(Butter, "未开启全面交叉验证：上传开关锁定，仅本地暂存/导出供标定");
+        if (!SiteApi.UploadAllowed)
+            ImGui.TextColored(Butter, "测试期：上传已硬锁，仅本地暂存/导出供标定（交叉验证本地生效）");
         bool consent = _config.SiteConsentGiven;
         if (ImGui.Checkbox("我同意贡献数据到观测站（上传前置）", ref consent)) _config.SiteConsentGiven = consent;
         bool single = _config.SiteSinglePlayerMode;
@@ -846,7 +846,7 @@ public class MainWindow : Window, IDisposable
         ImGui.SameLine();
         if (UiUtil.Button("打开观测站网站", U)) _plugin.OpenObservatory();
         ImGui.Spacing();
-        ImGui.BeginDisabled(!SiteApi.UploadAllowed || !_config.CrossValidateFull);
+        ImGui.BeginDisabled(!SiteApi.UploadAllowed);
         if (UiUtil.Button($"手动上传待传({_plugin.SitePendingCount})", U)) _ = _plugin.Api.FlushAsync();
         ImGui.EndDisabled();
         ImGui.SameLine();

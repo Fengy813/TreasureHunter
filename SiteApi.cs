@@ -18,8 +18,8 @@ namespace TreasureHunter;
 /// </summary>
 public class SiteApi
 {
-    /// <summary>上传总闸：运行时还需 cfg.CrossValidateFull=true 才放行</summary>
-    public const bool UploadAllowed = true;
+    /// <summary>测试期硬锁：false=禁止任何上传（开关置灰），仅本地暂存/导出；解禁改true且需全面交叉验证</summary>
+    public const bool UploadAllowed = false;
 
     private const string UploadUrl = "https://heikadi.top/FF14ds/WBKJ/deep/upload.php";
     private const string RecommendUrl = "https://heikadi.top/FF14ds/WBKJ/deep/recommend.php";
