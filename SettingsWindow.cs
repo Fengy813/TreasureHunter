@@ -488,6 +488,8 @@ public class SettingsWindow : Window, IDisposable
     // 工资反推计算器输入（跨帧持久，避免每帧重置导致无法输入）
     private int _calcTotalMaps = 50;
     private double _calcTotalWage = 200;
+    private string _wageItemName = "";
+    private double _wageItemBonus;
 
     private void DrawWageSettings()
     {
@@ -544,6 +546,51 @@ public class SettingsWindow : Window, IDisposable
         }
 
         ImGui.EndDisabled();
+
+        ImGui.Spacing();
+        ImGui.Separator();
+        ImGui.Spacing();
+        ImGui.TextColored(TextColor, "特殊物品奖励工资");
+        ImGui.TextColored(SubText, "掉落检测命中时按次数给打工仔加奖励");
+        ImGui.Spacing();
+
+        var bonusList = _config.ItemBonusWage.Where(kv => kv.Value > 0).ToList();
+        if (bonusList.Count == 0)
+            ImGui.TextColored(SubText, "暂无特殊物品（可在下方添加）");
+        foreach (var kv in bonusList)
+        {
+            ImGui.TextColored(TextColor, kv.Key);
+            ImGui.SameLine(220 * U);
+            ImGui.TextColored(SubText, "奖励(万G/次):");
+            ImGui.SameLine();
+            double b = kv.Value;
+            if (UiUtil.InputDouble($"##wagebonus_{kv.Key}", ref b, "%.0f", 70 * U, U, 1, 10))
+                _config.ItemBonusWage[kv.Key] = Math.Max(0, b);
+            ImGui.SameLine();
+            if (ImGui.SmallButton($"删##wagebonus_{kv.Key}"))
+                _config.ItemBonusWage.Remove(kv.Key);
+        }
+
+        ImGui.Spacing();
+        ImGui.TextColored(TextColor, "添加特殊物品:");
+        ImGui.SameLine();
+        UiUtil.InputText("##wageItemName", ref _wageItemName, 30, 140 * U, U);
+        ImGui.SameLine();
+        ImGui.TextColored(SubText, "奖励(万G/次):");
+        ImGui.SameLine();
+        UiUtil.InputDouble("##wageItemBonus", ref _wageItemBonus, "%.0f", 70 * U, U, 1, 10);
+        ImGui.SameLine();
+        if (ImGui.SmallButton("添加"))
+        {
+            if (!string.IsNullOrWhiteSpace(_wageItemName))
+            {
+                var n = _wageItemName.Trim();
+                _config.ItemBonusWage[n] = Math.Max(0, _wageItemBonus);
+                if (!_config.ItemPrices.ContainsKey(n)) _config.ItemPrices[n] = 0; // 确保进入掉落检测白名单
+                _wageItemName = "";
+                _wageItemBonus = 0;
+            }
+        }
 
         ImGui.Spacing();
         ImGui.Separator();

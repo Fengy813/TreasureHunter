@@ -412,46 +412,6 @@ public class SiteApi
         return list.OrderByDescending(d => d.Wilson).ThenByDescending(d => d.Total).ToList();
     }
 
-    /// <summary>每层特有怪物：从 combos 键提取普通怪名 + 特殊怪名（去重排序）</summary>
-    public List<string> GetLayerMonsters(string mapId, int layer)
-    {
-        var empty = new List<string>();
-        var maps = Recommend?["maps"] as JObject;
-        var m = maps?[mapId] as JObject;
-        var ly = (m?["layers"] as JObject)?[layer.ToString()] as JObject;
-        if (ly == null) return empty;
-        var combos = ly["combos"] as JObject;
-        if (combos == null) return empty;
-
-        var set = new HashSet<string>();
-        foreach (var p in combos.Properties())
-        {
-            var key = p.Name;
-            var pipe = key.IndexOf('|');
-            if (pipe > 0)
-            {
-                var monster = key.Substring(0, pipe);
-                if (!string.IsNullOrEmpty(monster) && monster != "未知") set.Add(monster);
-                try
-                {
-                    var arr = JsonConvert.DeserializeObject<JArray>(key.Substring(pipe + 1));
-                    if (arr != null)
-                        foreach (var o in arr)
-                        {
-                            var nm = o?["name"]?.ToString();
-                            if (!string.IsNullOrEmpty(nm)) set.Add(nm);
-                        }
-                }
-                catch { }
-            }
-            else if (!string.IsNullOrEmpty(key) && key != "未知")
-            {
-                set.Add(key);
-            }
-        }
-        return set.OrderBy(x => x).ToList();
-    }
-
     /// <summary>转盘召唤统计（供实时预测下一层召唤类型）</summary>
     public record PlateStat(string Summon, int Count, double Rate);
 

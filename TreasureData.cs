@@ -580,8 +580,6 @@ public class TreasureData
         public List<string> cross_warnings = new();
         public List<string> dir_sources = new();
         public List<string> result_sources = new();
-        /// <summary>本层特有怪物种类（网站观测站每层应有怪物，含特殊怪，用于对照采集完整性）</summary>
-        public List<string> expected_monsters = new();
     }
 
     [Serializable]
@@ -1101,13 +1099,6 @@ public class TreasureData
     public void SiteSetSummon(string summon)
     {
         if (_siteLayer != null) _siteLayer.plate_summon = summon;
-    }
-
-    /// <summary>写入当前层应有怪物清单（网站观测站每层特有怪物，含特殊怪）</summary>
-    public void SetLayerExpectedMonsters(IEnumerable<string> monsters)
-    {
-        if (_siteLayer == null) return;
-        _siteLayer.expected_monsters = monsters.Where(m => !string.IsNullOrEmpty(m)).Distinct().OrderBy(m => m).ToList();
     }
 
     /// <summary>记录当前层开门结果网络包预测（优先于状态机判定）</summary>
