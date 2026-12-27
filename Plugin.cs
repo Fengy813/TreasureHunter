@@ -64,6 +64,8 @@ public sealed class Plugin : IDalamudPlugin
     private DateTime _lastHoverAt = DateTime.MinValue;
     private readonly Dictionary<uint, string> _itemNameCache = new();
     private DateTime _lastDoorAdviceAt = DateTime.MinValue;
+    private string? _lastWheelSummon;
+    private DateTime _lastWheelAt = DateTime.MinValue;
 
     // 贴图（嵌入资源）
     private readonly ISharedImmediateTexture _ballTexture;
@@ -140,6 +142,11 @@ public sealed class Plugin : IDalamudPlugin
         _predictor = new TreasurePredictor(gameInteropProvider, log);
         _predictor.OnWheel += (map, summon) =>
         {
+            // 去重：同一召唤结果 3 秒内只处理一次（网络包可能重复）
+            var now = DateTime.Now;
+            if (summon == _lastWheelSummon && (now - _lastWheelAt).TotalSeconds < 3) return;
+            _lastWheelSummon = summon;
+            _lastWheelAt = now;
             _data.SiteSetSummon(summon);
             if (_config.ForecastDisplayEnabled)
                 SendForecast($"[挖宝会计] 转盘预测: {map} → {summon}");

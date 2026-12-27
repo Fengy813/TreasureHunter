@@ -73,7 +73,7 @@ public class LogParser : IDisposable
     private static readonly Regex LayerCountdownRx = new(@"距离?第(?<ord>[一二三四五六七八九十\d]+)闸区(?:被)?封锁还有", RegexOptions.Compiled);
     private static readonly Regex SiteGlowRx = new(@"(左侧|右侧|中间)的门发光了", RegexOptions.Compiled);
     // 掉落内核
-    private static readonly Regex ItemLoot = new(@"^(?<name>[^:]*?)获得了“(?<item>.+?)”×?(?<count>\d{1,4})?。$", RegexOptions.Compiled);
+    private static readonly Regex ItemLoot = new(@"^(?<name>[^:]*?)获得了[“「](?<item>.+?)[”」]×?(?<count>\d{1,4})?。$", RegexOptions.Compiled);
     // 地图数 / 各层地图数
     private static readonly Regex MapDone = new(@"^将陷阱引来的魔物全部打倒了！$", RegexOptions.Compiled);
     // 启动 / 神殿数量 / 4.1绿图
@@ -353,7 +353,7 @@ public class LogParser : IDisposable
         {
             var yishi = fr.Groups["yishi"].Value;
             if (yishi == "召唤式变动") _data.SiteTransform();
-            if (_data.SiteModePlate) _data.SitePlateOpen();
+            else if (_data.SiteModePlate) _data.SitePlateOpen(); // 召唤式变动是层级改写，不换层
             _data.SiteSetSummon(yishi); // 转盘召唤结果写入逐层（按副本记录）
             if (FloorMap.TryGetValue(yishi, out var cat))
             {
