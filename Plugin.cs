@@ -169,9 +169,9 @@ public sealed class Plugin : IDalamudPlugin
 
         _settingsWindow.IsOpen = _config.SettingsWindowVisible;
 
-        // 监听主面板折叠
+        // 监听主面板折叠（悬浮球始终显示，不随主窗口消失）
         _mainWindow.IsOpen = _config.MainWindowVisible;
-        _floatBall.IsOpen = !_config.MainWindowVisible;
+        _floatBall.IsOpen = true;
 
         // 初始化日志解析器
         _logParser = new LogParser(_chatGui, _config, _data);
@@ -371,7 +371,7 @@ public sealed class Plugin : IDalamudPlugin
     public void ExpandFromBall()
     {
         _mainWindow.IsOpen = true;
-        _floatBall.IsOpen = false;
+        _floatBall.IsOpen = true; // 主窗口打开时悬浮球保持显示
         _config.MainWindowVisible = true;
     }
 
@@ -738,10 +738,10 @@ public sealed class Plugin : IDalamudPlugin
         else _chatGui.Print($"[挖宝会计] {text}");
     }
 
-    /// <summary>预测显示发送：按 ForecastChannel 选择小队或默语（默认默语）</summary>
+    /// <summary>预测显示发送：按 ForecastChannel 选择小队或默语（默认默语）；小队走内置原生队列避免异步延迟</summary>
     private void SendForecast(string text)
     {
-        if (_config.ForecastChannel == 1) SendParty(text);
+        if (_config.ForecastChannel == 1) _nativeQueue.Enqueue(text);
         else _chatGui.Print(text);
     }
 
@@ -773,7 +773,7 @@ public sealed class Plugin : IDalamudPlugin
             .OrderBy(s => s.Door == "左" ? 0 : s.Door == "中" ? 1 : s.Door == "右" ? 2 : 3)
             .Select(s => $"{s.Door}门{s.Wilson * 100:F1}%"));
         var msg = $"[挖宝会计] 第{cur.layer_num}层 {combo}，推荐{top.Door}门，样本{top.Total}，各门下界 {doorRates}";
-        if (_config.DoorAdviceChannel == 1) SendParty(msg);
+        if (_config.DoorAdviceChannel == 1) _nativeQueue.Enqueue(msg);
         else SendForecast(msg);
         _lastDoorAdviceAt = now;
     }

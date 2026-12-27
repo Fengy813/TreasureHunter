@@ -912,6 +912,13 @@ public class TreasureData
         if (_siteLayer != null)
         {
             _siteDoors[id] = new Vector3(x, y, z);
+            // 坐标定位层数：门 Y=100→第1层，每 50 递减一层（Y=50→2 / 0→3 / -50→4 / -100→5）
+            var coordLayer = (int)Math.Round((100f - y) / 50f) + 1;
+            if (coordLayer >= 1 && coordLayer != _siteLayer.layer_num)
+            {
+                _siteLayer.layer_num = coordLayer;
+                _siteLayerNum = coordLayer;
+            }
             // 深层(G10_DEEP)：进入副本后首次集齐 3 扇门时，用中位 X 铆钉为中门锚点（小于=左，大于=右）
             if (_siteTask?.map_id == "G10_DEEP" && _deepMidX == null && _siteDoors.Count >= 3)
             {

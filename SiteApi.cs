@@ -2,8 +2,10 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
+using System.Net;
 using System.Net.Http;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using Dalamud.Plugin.Services;
 using Newtonsoft.Json;
@@ -23,6 +25,7 @@ public class SiteApi
 
     private const string UploadUrl = "https://heikadi.top/FF14ds/WBKJ/deep/upload.php";
     private const string RecommendUrl = "https://heikadi.top/FF14ds/WBKJ/deep/recommend.php";
+    private const string LayerUrl = "https://heikadi.top/FF14ds/WBKJ/deep/layer.php";
 
     // XOR(0x5A + i%7) 混淆后的密钥 blob（运行时解码，不落明文于UI/仓库）
     private const string ObfKey = "LDMDOD1uVD5vZGpvbQZsYjpvbWdSbjpkaTtnAms5ZDk8aFJsbGU7P2oBam89OzppUWlq";
@@ -356,7 +359,17 @@ public class SiteApi
             using var req = new HttpRequestMessage(HttpMethod.Get, url);
             req.Headers.Add("X-API-Key", Key());
             var resp = await Http.SendAsync(req);
-            if (!resp.IsSuccessStatusCode) { Status = $"预测读取失败 {(int)resp.StatusCode}"; return; }
+            if (!resp.IsSuccessStatusCode)
+            {
+                // 密钥被拒/来源隔离：回退到公开 layer.php 页面解析样本库
+                if (mapId != null)
+                {
+                    await FetchPublicFallbackAsync(mapId);
+                    return;
+                }
+                Status = $"预测读取失败 {(int)resp.StatusCode}";
+                return;
+            }
             var jo = JObject.Parse(await resp.Content.ReadAsStringAsync());
             if (jo["unchanged"]?.Value<bool>() == true) { Status = "预测数据无更新"; return; }
             Recommend = jo;
@@ -364,6 +377,66 @@ public class SiteApi
             Status = "预测数据已同步";
         }
         catch (Exception ex) { Status = "预测读取异常: " + ex.Message; }
+    }
+
+    /// <summary>公开页面回退：按层抓取 layer.php 解析各门总体样本（无需密钥）</summary>
+    private async Task FetchPublicFallbackAsync(string mapId)
+    {
+        try
+        {
+            EnsureRecommendShell();
+            for (int layer = 1; layer <= 7; layer++)
+            {
+                var url = $"{LayerUrl}?map={mapId}&layer={layer}";
+                var resp = await Http.GetAsync(url);
+                if (!resp.IsSuccessStatusCode) break; // 该层不存在，停止
+                var html = await resp.Content.ReadAsStringAsync();
+                var parsed = ParseLayerOverall(html);
+                if (parsed == null) continue;
+                var maps = Recommend!["maps"] as JObject;
+                var m = maps![mapId] as JObject ?? new JObject();
+                var layers = m["layers"] as JObject ?? new JObject();
+                layers[layer.ToString()] = parsed;
+                m["layers"] = layers;
+                maps[mapId] = m;
+            }
+            Status = "预测数据已同步（公开页面回退）";
+        }
+        catch (Exception ex) { Status = "公开页面回退异常: " + ex.Message; }
+    }
+
+    /// <summary>确保 Recommend 有 maps 空壳（供回退填充）</summary>
+    private void EnsureRecommendShell()
+    {
+        Recommend ??= new JObject { ["maps"] = new JObject(), ["allowed_specials"] = new JArray() };
+        Recommend["maps"] ??= new JObject();
+    }
+
+    /// <summary>解析 layer.php 各门总体样本：左门/中门/右门 → {n, wins}（overall_doors 结构）</summary>
+    private static JObject? ParseLayerOverall(string html)
+    {
+        try
+        {
+            var text = Regex.Replace(html, @"<(script|style)[^>]*>.*?</\1>", " ", RegexOptions.Singleline | RegexOptions.IgnoreCase);
+            text = Regex.Replace(text, @"<[^>]+>", " ");
+            text = WebUtility.HtmlDecode(text);
+
+            var doors = new JObject();
+            var doorRx = new Regex(@"(左门|中门|右门)");
+            var attemptRx = new Regex(@"尝试\s*([\d,]+)\s*成功\s*([\d,]+)");
+            foreach (Match dm in doorRx.Matches(text))
+            {
+                var key = dm.Groups[1].Value switch { "左门" => "左", "中门" => "中", "右门" => "右", _ => "" };
+                if (key == "") continue;
+                var am = attemptRx.Match(text, dm.Index + dm.Length);
+                if (!am.Success) continue;
+                var n = int.Parse(am.Groups[1].Value.Replace(",", ""));
+                var wins = int.Parse(am.Groups[2].Value.Replace(",", ""));
+                doors[key] = new JObject { ["n"] = n, ["wins"] = wins };
+            }
+            return doors.Count > 0 ? new JObject { ["overall_doors"] = doors } : null;
+        }
+        catch { return null; }
     }
 
     public record DoorStat(string Door, int Total, int Success, double Rate, double Wilson);
