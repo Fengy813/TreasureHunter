@@ -45,6 +45,9 @@ public sealed class Plugin : IDalamudPlugin
     private readonly ConcurrentQueue<string> _nativeQueue = new();
     private readonly IObjectTable _objectTable;
     private readonly ITargetManager _targetManager;
+    private readonly IPartyList _partyList;
+    private readonly SiteApi _api;
+    private readonly PacketObserver _observer;
     private DateTime _lastRec = DateTime.MinValue;
 
     // 贴图（嵌入资源）
@@ -71,6 +74,7 @@ public sealed class Plugin : IDalamudPlugin
         IDataManager dataManager,
         IObjectTable objectTable,
         ITargetManager targetManager,
+        IPartyList partyList,
         ITextureProvider textureProvider)
     {
         _pluginInterface = pluginInterface;
@@ -80,6 +84,7 @@ public sealed class Plugin : IDalamudPlugin
         _log = log;
         _objectTable = objectTable;
         _targetManager = targetManager;
+        _partyList = partyList;
 
         // 从嵌入资源加载贴图（悬浮球 + 窗口图标）
         var asm = typeof(Plugin).Assembly;
@@ -103,7 +108,8 @@ public sealed class Plugin : IDalamudPlugin
         // 初始化数据
         _data = new TreasureData();
         LoadSession();
-        LoadSiteQueue();
+        _api = new SiteApi(_config, log, _pluginInterface.ConfigDirectory.FullName);
+        _observer = new PacketObserver(_config, log, _pluginInterface.ConfigDirectory.FullName);
 
         // 初始化窗口系统
         _windowSystem = new WindowSystem("TreasureHunter");
@@ -136,6 +142,11 @@ public sealed class Plugin : IDalamudPlugin
         _logParser.ResetRequested += RequestReset;
         _logParser.DiceRequested += n => RollDiceAndSend(n);
         _logParser.SiteTaskCompleted += EnqueueSiteTask;
+        _logParser.DoorOpened += () =>
+        {
+            var p = _objectTable.LocalPlayer;
+            if (p != null) _data.SiteDoorOpened(p.Position.X, p.Position.Y, p.Position.Z);
+        };
         _logParser.DutyEnd += summary => SendReminder(_config.DutyEndChannel,
             _config.DutyEndText.Replace("{maps}", _data.MapNum.ToString())
                 .Replace("{green}", _data.GreenMapNum.ToString())
@@ -187,6 +198,7 @@ public sealed class Plugin : IDalamudPlugin
                     config.Version = 2;
                 }
                 if (config.Theme > 2) config.Theme = 0; // 旧主题迁移到主题1
+                config.SiteUploadEnabled = false; // 测试期硬锁上传
                 return config;
             }
         }
@@ -393,12 +405,13 @@ public sealed class Plugin : IDalamudPlugin
                 var name = obj.Name.TextValue;
                 if (obj.ObjectKind == Dalamud.Game.ClientState.Objects.Enums.ObjectKind.BattleNpc)
                 {
-                    if (SiteMonsterNames.Contains(name)) _data.SiteMonster(name);
-                    else if (SiteSpecialNames.Contains(name)) _data.SiteSpecial(name, obj.GameObjectId);
+                    if (SiteSpecialNames.Contains(name)) _data.SiteSpecial(name, obj.GameObjectId);
+                    else if (((uint)obj.GameObjectId >> 28) == 4 && obj.OwnerId == 0)
+                        _data.SiteMonsterAny(name, obj.GameObjectId);
                 }
                 else if (obj.ObjectKind == Dalamud.Game.ClientState.Objects.Enums.ObjectKind.EventObj && _data.SiteDoorWaiting)
                 {
-                    _data.SiteDoorCandidate(obj.GameObjectId, obj.Position.X);
+                    _data.SiteDoorCandidate(obj.GameObjectId, obj.Position.X, obj.Position.Y, obj.Position.Z);
                 }
             }
             var tgt = _targetManager.Target;
@@ -420,27 +433,11 @@ public sealed class Plugin : IDalamudPlugin
         { "艾卜哈拉木", "运河王后", "鲶鱼精盗贼", "强欲陷阱" };
 
     #region 观测站本地待传队列（等接口秘钥后补传）
-    private readonly List<TreasureData.SiteTask> _sitePending = new();
+    public SiteApi Api => _api;
 
-    private string SiteQueuePath => Path.Combine(_pluginInterface.ConfigDirectory.FullName, "pending_site_tasks.json");
+    public PacketObserver Observer => _observer;
 
-    public int SitePendingCount => _sitePending.Count;
-
-    private void LoadSiteQueue()
-    {
-        try
-        {
-            if (File.Exists(SiteQueuePath))
-                _sitePending.AddRange(JsonConvert.DeserializeObject<List<TreasureData.SiteTask>>(File.ReadAllText(SiteQueuePath)) ?? new());
-        }
-        catch (Exception ex) { _log.Debug($"待传队列读取失败: {ex.Message}"); }
-    }
-
-    private void SaveSiteQueue()
-    {
-        try { File.WriteAllText(SiteQueuePath, JsonConvert.SerializeObject(_sitePending)); }
-        catch (Exception ex) { _log.Debug($"待传队列保存失败: {ex.Message}"); }
-    }
+    public int SitePendingCount => _api.PendingCount;
 
     /// <summary>只保留已结算且已选门的层，避免污染站点数据库</summary>
     private void EnqueueSiteTask(TreasureData.SiteTask t)
@@ -449,8 +446,10 @@ public sealed class Plugin : IDalamudPlugin
         if (t.layers.Count == 0) return;
         t.plugin_version = typeof(Plugin).Assembly.GetName().Version?.ToString() ?? "";
         t.nickname = _config.SiteContributor;
-        _sitePending.Add(t);
-        SaveSiteQueue();
+        var lp = _objectTable.LocalPlayer;
+        if (lp != null)
+            t.party_ids = new List<string> { ((uint)lp.GameObjectId).ToString("X8") };
+        _api.Enqueue(t);
     }
 
     public void ExportSiteQueue()
@@ -459,7 +458,7 @@ public sealed class Plugin : IDalamudPlugin
         {
             Directory.CreateDirectory(ExportDir);
             var path = Path.Combine(ExportDir, $"观测站待传_{DateTime.Now:yyyyMMdd_HHmmss}.json");
-            File.WriteAllText(path, JsonConvert.SerializeObject(_sitePending, Formatting.Indented));
+            File.WriteAllText(path, _api.ExportJson());
             _chatGui.Print($"[挖宝会计] 待传队列已导出: {path}");
         }
         catch (Exception ex) { _chatGui.Print($"[挖宝会计] 导出失败: {ex.Message}"); }
@@ -467,8 +466,63 @@ public sealed class Plugin : IDalamudPlugin
 
     public void ClearSiteQueue()
     {
-        _sitePending.Clear();
-        SaveSiteQueue();
+        _api.Clear();
+    }
+
+    /// <summary>采集自检报告：证据链(逐层+聊天时间线+队伍ID快照+包计数)落盘供核对</summary>
+    private static unsafe string GameVersion() =>
+        FFXIVClientStructs.FFXIV.Client.System.Framework.Framework.Instance()->GameVersionString.ToString();
+
+    public void ExportSelfCheck()
+    {
+        try
+        {
+            Directory.CreateDirectory(ExportDir);
+            var ts = DateTime.Now.ToString("yyyyMMdd_HHmmss");
+            var party = new List<object>();
+            var self = _objectTable.LocalPlayer;
+            if (self != null)
+                party.Add(new { index = -1, entityId = ((uint)self.GameObjectId).ToString("X8"), name = self.Name.TextValue, role = "self" });
+            for (var i = 0; i < _partyList.Length; i++)
+            {
+                var m = _partyList[i];
+                if (m == null) continue;
+                party.Add(new { index = i, entityId = m.EntityId.ToString("X8"), name = m.Name.TextValue, world = m.World.Value.Name.ToString() });
+            }
+            var layers = _data.SiteVisibleLayers.Select(l => new
+            {
+                l.layer_num, l.monster, l.monsters, l.special_monsters, l.items,
+                door = new { l.chosen_door, l.door_source, l.success, l.door_time },
+                greed = new { l.greed_item, l.greed_result },
+                l.transform,
+            });
+            var report = new
+            {
+                time = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"),
+                plugin_version = typeof(Plugin).Assembly.GetName().Version?.ToString(),
+                game_version = GameVersion(),
+                modes = new
+                {
+                    _config.SiteAutoDoor, _config.SiteUploadEnabled, _config.SendBackend,
+                    _config.PacketObserveEnabled, _config.PacketObserveConsent, _config.PacketRawCapture,
+                },
+                observer = new { _observer.Status, _observer.Captured },
+                party_ids_format_note = "EntityId 十六进制8位，与 ACT PartyList(11|…|id) 同源同值；过渡期上传仅自己ID，服务器内容去重兜底",
+                party,
+                task = new
+                {
+                    map_id = _data.SiteMapType,
+                    layers,
+                },
+                pending_count = SitePendingCount,
+                chat_timeline = _data.Events.TakeLast(200).Select(e => new { e.Time, type = e.Type.ToString(), e.Description }),
+            };
+            var json = JsonConvert.SerializeObject(report, Formatting.Indented);
+            var path = Path.Combine(ExportDir, $"采集自检_{ts}.json");
+            File.WriteAllText(path, json);
+            _chatGui.Print($"[挖宝会计] 自检报告已导出: {path}");
+        }
+        catch (Exception ex) { _chatGui.Print($"[挖宝会计] 自检导出失败: {ex.Message}"); }
     }
     #endregion
 
@@ -739,6 +793,9 @@ public sealed class Plugin : IDalamudPlugin
         _data.TrimEvents();
         DrainNativeQueue();
         DrainPartyFallback();
+        _api.Tick();
+        _observer.Tick();
+        _data.SiteTick(DateTime.Now);
         RecordDuty();
         if (_config.PersistSession && (DateTime.Now - _lastSessionSave).TotalSeconds > 15) SaveSession();
         _windowSystem.Draw();
@@ -751,6 +808,7 @@ public sealed class Plugin : IDalamudPlugin
     public void Dispose()
     {
         if (_config.PersistSession) SaveSession();
+        _observer.Dispose();
         _logParser?.Dispose();
         _commandManager.RemoveHandler(CommandName);
         _commandManager.RemoveHandler(ShortCommandName);

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Numerics;
 
 namespace TreasureHunter;
 
@@ -522,25 +523,37 @@ public class TreasureData
     }
     #endregion
 
-    #region 观测站对接（人工辅助选门）
+    #region 观测站对接（对齐 vault-collection-and-upload-spec）
     [Serializable]
     public class SiteLayer
     {
         public int layer_num;
         public string? monster;
+        public string? monster_id;
+        public List<string> monsters = new();
         public List<object> special_monsters = new();
         public List<string> items = new();
         public string? chosen_door;
         public string? door_time;
         public object? success;
-        /// <summary>选门判定来源：auto/manual/glow（供站点隔离溯源）</summary>
+        /// <summary>选门判定来源：roompair/glow/threshold/target/manual（溯源用）</summary>
         public string? door_source;
+        public bool transform;
+        public string? greed_item;
+        public string? greed_result;
+        public bool plate_opened;
+        public string? plate_result;
+        public string? plate_rule;
     }
 
     [Serializable]
     public class SiteTask
     {
         public string map_type = "";
+        public string map_id = "";
+        public string zone_name = "";
+        public string mode = "door";
+        public int door_count;
         public string? start_time;
         public string? end_time;
         public List<string> party_ids = new();
@@ -556,7 +569,11 @@ public class TreasureData
     private bool _siteWaiting;
     private string? _siteGlow;
     private int _siteLayerNum;
-    private readonly Dictionary<ulong, float> _siteDoors = new();
+    private readonly Dictionary<ulong, Vector3> _siteDoors = new();
+    private DateTime _keyTime;
+    private DateTime _choiceTime;
+    private string? _lastLootName;
+    private DateTime _lastLootTime;
 
     private static readonly HashSet<string> SiteMonsters = new()
     {
@@ -572,7 +589,83 @@ public class TreasureData
 
     public void SiteMonster(string n)
     {
-        if (_siteLayer != null && _siteLayer.monster == null) _siteLayer.monster = n;
+        SiteMonsterCore(n, 0);
+    }
+
+    /// <summary>普通怪：仅「进层→拿钥匙」窗口内收集；代表怪=首个普通怪</summary>
+    public void SiteMonsterAny(string n, ulong id)
+    {
+        SiteMonsterCore(n, id);
+    }
+
+    private void SiteMonsterCore(string n, ulong id)
+    {
+        if (_siteLayer == null || _siteWaiting) return; // 拿钥匙后停止普通怪收集
+        if (!_siteLayer.monsters.Contains(n)) _siteLayer.monsters.Add(n);
+        if (_siteLayer.monster == null)
+        {
+            _siteLayer.monster = n;
+            _siteLayer.monster_id = id == 0 ? null : ((uint)id).ToString("X8");
+        }
+    }
+
+    public void SiteTransform()
+    {
+        if (_siteLayer != null) _siteLayer.transform = true;
+    }
+
+    /// <summary>开门瞬间判方向（同房间门对→发光兜底→旧阈值），并以上层成功换层</summary>
+    public void SiteDoorOpened(float px, float py, float pz)
+    {
+        if (_siteTask == null || _siteLayer == null) return;
+        if (_siteWaiting && _siteDoors.Count > 0 && _siteLayer.chosen_door == null)
+        {
+            var p = new Vector3(px, py, pz);
+            ulong nearest = 0; float nd = float.MaxValue;
+            foreach (var kv in _siteDoors)
+            {
+                var d = Vector3.Distance(kv.Value, p);
+                if (d < nd) { nd = d; nearest = kv.Key; }
+            }
+            string? dir = null; string src = "threshold";
+            if (nearest != 0 && nd <= 2.0f)
+            {
+                dir = RoomPairDir(nearest);
+                if (dir != null) src = "roompair";
+            }
+            if (dir == null && _siteGlow != null) { dir = _siteGlow; src = "glow"; }
+            if (dir == null && nearest != 0)
+            {
+                var x = _siteDoors[nearest].X;
+                dir = x > 15 ? "右" : x < -15 ? "左" : (x >= -2 && x <= 2 ? "中" : null);
+            }
+            if (dir != null) SitePick(dir, src);
+        }
+        if (_greedPending) { _siteLayer.greed_result = "fail"; _greedPending = false; }
+        ResolvePending(true);
+        _siteLayerNum++;
+        _siteLayer = new SiteLayer { layer_num = _siteLayerNum };
+        _siteWaiting = false;
+        _siteGlow = null;
+        _siteDoors.Clear();
+    }
+
+    /// <summary>同房间门对：|ΔY|≤5 |ΔZ|≤5 |ΔX|≤80，X差1.5内同门；X最小左/最大右/中间中</summary>
+    private string? RoomPairDir(ulong chosen)
+    {
+        if (!_siteDoors.TryGetValue(chosen, out var c)) return null;
+        var group = _siteDoors.Values
+            .Where(v => Math.Abs(v.Y - c.Y) <= 5 && Math.Abs(v.Z - c.Z) <= 5 && Math.Abs(v.X - c.X) <= 80)
+            .Select(v => v.X).OrderBy(x => x).ToList();
+        var merged = new List<float>();
+        foreach (var x in group)
+            if (merged.Count == 0 || x - merged[merged.Count - 1] > 1.5f) merged.Add(x);
+        if (merged.Count < 2) return null;
+        var cx = merged.FirstOrDefault(x => Math.Abs(x - c.X) <= 1.5f);
+        var idx = merged.IndexOf(cx);
+        if (idx < 0) return null;
+        if (merged.Count == 2) return idx == 0 ? "左" : "右";
+        return idx == 0 ? "左" : idx == merged.Count - 1 ? "右" : "中";
     }
 
     public void SiteSpecial(string n, ulong id)
@@ -593,49 +686,120 @@ public class TreasureData
         });
     }
 
-    public void SiteDoorCandidate(ulong id, float x)
+    public void SiteDoorCandidate(ulong id, float x, float y, float z)
     {
-        if (_siteWaiting) _siteDoors[id] = x;
+        if (_siteWaiting) _siteDoors[id] = new Vector3(x, y, z);
     }
 
-    /// <summary>玩家目标=门实体 → 按 PosX 判定方向并记为选门</summary>
+    /// <summary>玩家目标=门实体 → 同房间门对判方向</summary>
     public void SiteDoorChosen(ulong id)
     {
         if (!_siteWaiting || _siteLayer == null) return;
-        if (!_siteDoors.TryGetValue(id, out var x)) return;
-        var dir = x > 15 ? "右" : x < -15 ? "左" : (x >= -2 && x <= 2 ? "中" : null);
-        if (dir != null) SitePick(dir, "auto");
+        var dir = RoomPairDir(id);
+        if (dir == null && _siteDoors.TryGetValue(id, out var v))
+            dir = v.X > 15 ? "右" : v.X < -15 ? "左" : (v.X >= -2 && v.X <= 2 ? "中" : null);
+        if (dir != null) SitePick(dir, "target");
     }
 
     public bool SiteDoorWaiting => _siteWaiting && _siteLayer != null;
     public string? SiteMapType => _siteTask?.map_type;
+    public bool SiteModePlate => _siteTask?.mode == "plate";
 
-    private static string Iso() => DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ");
+    private static string Iso() => DateTime.Now.ToString("yyyy-MM-ddTHH:mm:sszzz");
 
-    public void SiteStart(string mapType)
+    public void SiteStart(string mapType, string mapId, string zone, string mode, int doorCount)
     {
-        _siteTask = new SiteTask { map_type = mapType, start_time = Iso() };
+        _siteTask = new SiteTask
+        {
+            map_type = mapType, map_id = mapId, zone_name = zone, mode = mode, door_count = doorCount,
+            start_time = Iso(),
+        };
         _siteLayerNum = 1;
         _siteLayer = new SiteLayer { layer_num = 1 };
         _siteWaiting = false;
         _siteGlow = null;
     }
 
+    /// <summary>层→开放API地图注册表</summary>
+    public static (string mapId, string zone, string mode, int doors)? MapRegistry(string tier, bool temple) => tier switch
+    {
+        "G8" => ("G8", "水城宝物库", "door", 2),
+        "G10" => temple ? ("G10_PLATE", "运河宝物库神殿", "plate", 0) : ("G10", "运河宝物库", "door", 2),
+        "绿图" => ("G10_DEEP", "运河宝物库深层", "door", 3),
+        "G12" => temple ? ("G12_PLATE", "梦羽宝殿", "plate", 0) : ("G12", "梦羽宝境", "door", 2),
+        "G14" => ("G14", "惊奇百宝城", "door", 2),
+        "G17" => ("G17", "加加财富天坑", "door", 2),
+        "G15" => ("G15", "厄尔庇斯育体宝殿", "plate", 0),
+        "G18" => ("G18", "巡梦金库", "plate", 0),
+        _ => null,
+    };
+
     public void SiteKey()
     {
         if (_siteTask == null) return;
-        if (_siteLayer != null && !_siteWaiting && (_siteLayer.chosen_door != null || _siteLayer.items.Count > 0))
+        if (_siteLayer == null)
         {
-            ResolvePending(_siteLayer.chosen_door != null);
-            _siteLayerNum++;
-            _siteLayer = new SiteLayer { layer_num = _siteLayerNum };
+            _siteLayerNum = 1;
+            _siteLayer = new SiteLayer { layer_num = 1 };
         }
         _siteWaiting = true;
+        _keyTime = DateTime.Now;
+        _siteLayer.door_time = Iso(); // 规范：door.time=拿钥匙时间
         _siteGlow = null;
         _siteDoors.Clear();
     }
 
-    public void SiteItem(string name) => _siteLayer?.items.Add(name);
+    /// <summary>状态机：钥匙60s未选门→chosen=null；选门30s无结果→unknown</summary>
+    public void SiteTick(DateTime now)
+    {
+        if (_siteTask == null || _siteLayer == null) return;
+        if (_siteWaiting && (now - _keyTime).TotalSeconds > 60)
+        {
+            _siteWaiting = false;
+            _siteLayer.chosen_door = null;
+            _siteLayer.success = null;
+            _siteLayer.door_source = null;
+        }
+        else if (_siteLayer.chosen_door != null && _siteLayer.success == null
+                 && (now - _choiceTime).TotalSeconds > 30)
+        {
+            _siteLayer.success = "unknown";
+        }
+    }
+
+    /// <summary>战利品：去私用符/数量后缀/黑名单/2.5s与层内去重；强欲待决回填</summary>
+    public void SiteItem(string name)
+    {
+        if (_siteLayer == null) return;
+        var clean = new string(name.Where(c => c < 0xE000 || c > 0xF8FF).ToArray()).Trim();
+        clean = System.Text.RegularExpressions.Regex.Replace(clean, @"[×xX*＊]\d+$", "").Trim();
+        if (clean.Length == 0) return;
+        if (clean.Contains("魔晶石") || clean.Contains("之晶簇") || clean.Contains("之水晶") || clean.Contains("之碎晶")) return;
+        if (clean == _lastLootName && (DateTime.Now - _lastLootTime).TotalSeconds < 2.5) return;
+        _lastLootName = clean; _lastLootTime = DateTime.Now;
+        if (_greedPending && _siteLayer.greed_item == null)
+        {
+            _siteLayer.greed_item = clean;
+            _siteLayer.greed_result = "success";
+            _greedPending = false;
+        }
+        if (!_siteLayer.items.Contains(clean)) _siteLayer.items.Add(clean);
+    }
+
+    private bool _greedPending;
+
+    /// <summary>强欲陷阱发动：记特殊怪并等待强欲物品/结果</summary>
+    public void SiteGreedTrigger()
+    {
+        SiteSpecial("强欲陷阱", 0);
+        _greedPending = true;
+    }
+
+    public void SiteGreedResult(bool ok)
+    {
+        if (_siteLayer != null) _siteLayer.greed_result = ok ? "success" : "fail";
+        _greedPending = false;
+    }
 
     public void SiteGlow(string dir) => _siteGlow = dir;
 
@@ -643,16 +807,39 @@ public class TreasureData
     {
         if (!SiteDoorWaiting || _siteLayer == null) return;
         _siteLayer.chosen_door = dir;
-        _siteLayer.door_time = Iso();
-        _siteLayer.door_source = _siteGlow != null ? "glow" : source;
-        if (_siteGlow != null) _siteLayer.success = "guaranteed";
+        _siteLayer.door_source = source;
+        _choiceTime = DateTime.Now;
         _siteWaiting = false;
+    }
+
+    /// <summary>盘子图：仪式=开启；上一次开启层按成功结算换层</summary>
+    public void SitePlateOpen()
+    {
+        if (_siteTask == null || _siteTask.mode != "plate") return;
+        if (_siteLayer != null && _siteLayer.plate_opened)
+        {
+            ResolvePending(true);
+            _siteLayerNum++;
+            _siteLayer = new SiteLayer { layer_num = _siteLayerNum };
+        }
+        if (_siteLayer == null) { _siteLayerNum = 1; _siteLayer = new SiteLayer { layer_num = 1 }; }
+        _siteLayer.plate_opened = true;
     }
 
     private void ResolvePending(bool ok)
     {
-        if (_siteLayer != null && _siteLayer.chosen_door != null && _siteLayer.success == null)
-            _siteLayer.success = ok;
+        if (_siteLayer != null)
+        {
+            if (_siteTask!.mode == "plate")
+            {
+                if (_siteLayer.plate_opened && _siteLayer.plate_result == null)
+                    _siteLayer.plate_result = ok ? "success" : "fail";
+            }
+            else if (_siteLayer.chosen_door != null && _siteLayer.success == null)
+            {
+                _siteLayer.success = ok;
+            }
+        }
         if (_siteLayer != null) _siteTask!.layers.Add(_siteLayer);
         _siteLayer = null;
     }

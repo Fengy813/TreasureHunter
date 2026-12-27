@@ -28,6 +28,7 @@ public class FloatBallWindow : Window, IDisposable
     private bool _moved;
     private bool _dbl;
     private bool _right;
+    private int _edge; // 0无 1左 2右 3上 4下
     private string? _ballDice;
     private DateTime _ballDiceTime = DateTime.MinValue;
     private readonly Func<int, string> _onDice;
@@ -67,6 +68,24 @@ public class FloatBallWindow : Window, IDisposable
             MinimumSize = new Vector2(s, s),
             MaximumSize = new Vector2(s, s)
         };
+
+        // 360加速球式贴边隐藏：吸附后大半隐入边缘，悬停滑出
+        if (_edge != 0 && !ImGui.IsMouseDragging(ImGuiMouseButton.Left))
+        {
+            var ds = ImGui.GetIO().DisplaySize;
+            var p = ImGui.GetWindowPos();
+            var target = p;
+            float hide = s * 0.55f, show = 4f;
+            switch (_edge)
+            {
+                case 1: target.X = _hovered ? show : -hide; break;
+                case 2: target.X = _hovered ? ds.X - s - show : ds.X - s + hide; break;
+                case 3: target.Y = _hovered ? show : -hide; break;
+                case 4: target.Y = _hovered ? ds.Y - s - show : ds.Y - s + hide; break;
+            }
+            var k = Math.Min(1f, ImGui.GetIO().DeltaTime * 12f);
+            ImGui.SetWindowPos(p + (target - p) * k);
+        }
 
         base.PreDraw();
     }
@@ -133,6 +152,7 @@ public class FloatBallWindow : Window, IDisposable
         if (_hovered && ImGui.IsMouseDoubleClicked(ImGuiMouseButton.Left))
         {
             _dbl = true;
+            _edge = 0;
             Position = new Vector2(400, 300);
         }
 
@@ -154,6 +174,7 @@ public class FloatBallWindow : Window, IDisposable
         if (ImGui.IsItemActive() && ImGui.IsMouseDragging(ImGuiMouseButton.Left))
         {
             _moved = true;
+            _edge = 0;
             ImGui.SetWindowPos(ImGui.GetWindowPos() + ImGui.GetIO().MouseDelta);
         }
 
@@ -186,11 +207,18 @@ public class FloatBallWindow : Window, IDisposable
         float s = Math.Clamp(_config.FloatBallSize, 48, 160);
         const float m = 8;
         var ds = io.DisplaySize;
-        if (p.X < 24) p.X = m;
-        else if (p.X + s > ds.X - 24) p.X = ds.X - s - m;
-        if (p.Y < 24) p.Y = m;
-        else if (p.Y + s > ds.Y - 24) p.Y = ds.Y - s - m;
-        ImGui.SetWindowPos(p);
+        // 距边缘足够近→贴边隐藏型吸附；否则收回安全边距
+        if (p.X < 48) _edge = 1;
+        else if (p.X + s > ds.X - 48) _edge = 2;
+        else if (p.Y < 48) _edge = 3;
+        else if (p.Y + s > ds.Y - 48) _edge = 4;
+        else
+        {
+            _edge = 0;
+            p.X = Math.Clamp(p.X, m, ds.X - s - m);
+            p.Y = Math.Clamp(p.Y, m, ds.Y - s - m);
+            ImGui.SetWindowPos(p);
+        }
     }
 
     private ISharedImmediateTexture ResolveBall()

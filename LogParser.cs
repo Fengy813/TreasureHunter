@@ -30,6 +30,8 @@ public class LogParser : IDisposable
     public event Action<int>? DiceRequested;
     /// <summary>副本任务完成（本地待传队列）</summary>
     public event Action<TreasureData.SiteTask>? SiteTaskCompleted;
+    /// <summary>开门瞬间（供最近门候选判定方向）</summary>
+    public event Action? DoorOpened;
     /// <summary>门发光</summary>
     public event Action<string>? DoorGlow;
     /// <summary>roll点提醒</summary>
@@ -62,6 +64,10 @@ public class LogParser : IDisposable
     // 观测站采集关键词
     private static readonly Regex SiteKeyRx = new(@"获得了宝物库的钥匙", RegexOptions.Compiled);
     private static readonly Regex SiteItemRx = new(@"获得了新的战利品(.+?)。", RegexOptions.Compiled);
+    // 可 roll 点物品：掷骰公告
+    private static readonly Regex RollItemRx = new(@"(?:对[「“](?<i1>.+?)[」”](?:进行|开始)掷骰)|(?:掷骰(?:开始)?[：:]\s*(?<i2>.+))", RegexOptions.Compiled);
+    private static readonly Regex GreedRx = new(@"强欲陷阱发动了", RegexOptions.Compiled);
+    private static readonly Regex GreedBoomRx = new(@"强欲陷阱.*爆炸|陷阱爆炸了", RegexOptions.Compiled);
     private static readonly Regex SiteGlowRx = new(@"(左侧|右侧|中间)的门发光了", RegexOptions.Compiled);
     // 掉落内核
     private static readonly Regex ItemLoot = new(@"^(?<name>[^:]*?)获得了“(?<item>.+?)”×?(?<count>\d{1,4})?。$", RegexOptions.Compiled);
@@ -277,7 +283,7 @@ public class LogParser : IDisposable
         if (loot.Success)
         {
             var item = loot.Groups["item"].Value;
-            _data.SiteItem(item);
+            if (_config.SiteSinglePlayerMode) _data.SiteItem(item);
             // 只统计：水晶晶簇 + 物品模块配置的特殊掉落物（其余忽略）
             if (item != "水晶晶簇" && !_config.ItemPrices.ContainsKey(item)) return;
             int count = 1;
@@ -301,10 +307,12 @@ public class LogParser : IDisposable
             var name = ds.Groups["name"].Value;
             if (DungeonMap.TryGetValue(name, out var info))
             {
-                var old = _data.SiteEnd("interrupted");
+                var reg = TreasureData.MapRegistry(info.tier, info.temple);
+                var reason = _data.SiteMapType == "G10" && reg?.mapId == "G10_DEEP" ? "deep_split" : "interrupted";
+                var old = _data.SiteEnd(reason);
                 if (old != null) SiteTaskCompleted?.Invoke(old);
-                if (info.tier == "G10") _data.SiteStart("normal");
-                else if (info.tier == "绿图") _data.SiteStart("deep");
+                if (reg != null)
+                    _data.SiteStart(info.tier, reg.Value.mapId, reg.Value.zone, reg.Value.mode, reg.Value.doors);
                 _data.StartDuty(name, info.tier, info.temple, _config);
             }
             return;
@@ -342,7 +350,9 @@ public class LogParser : IDisposable
         var dp = DoorPos.Match(text);
         if (dp.Success)
         {
+            if (RecentDup(text)) return;
             _data.AddDoorPosition(dp.Groups["pos"].Value);
+            DoorOpened?.Invoke();
             return;
         }
 
@@ -351,6 +361,8 @@ public class LogParser : IDisposable
         if (fr.Success)
         {
             var yishi = fr.Groups["yishi"].Value;
+            if (yishi == "召唤式变动") _data.SiteTransform();
+            if (_data.SiteModePlate) _data.SitePlateOpen();
             if (FloorMap.TryGetValue(yishi, out var cat))
             {
                 _data.AddFloor(cat);
@@ -437,15 +449,39 @@ public class LogParser : IDisposable
         // ---- 观测站：钥匙/战利品 ----
         if (SiteKeyRx.IsMatch(text))
         {
+            if (RecentDup(text)) return;
             _data.SiteKey();
             return;
         }
+        if (GreedRx.IsMatch(text))
+        {
+            _data.SiteGreedTrigger();
+            return;
+        }
+        if (GreedBoomRx.IsMatch(text))
+        {
+            _data.SiteGreedResult(false);
+            return;
+        }
+        // ---- 观测站战利品：0039 队伍ROLL / 083E 个人(单人模式) ----
         var si = SiteItemRx.Match(text);
         if (si.Success)
         {
+            if (RecentDup(text)) return;
             _data.SiteItem(si.Groups[1].Value.Trim());
             return;
         }
+    }
+
+    private string? _lastSiteText;
+    private DateTime _lastSiteTime;
+
+    /// <summary>ACT 2秒重复日志去重（规范§1）</summary>
+    private bool RecentDup(string t)
+    {
+        if (t == _lastSiteText && (DateTime.Now - _lastSiteTime).TotalSeconds < 2) return true;
+        _lastSiteText = t; _lastSiteTime = DateTime.Now;
+        return false;
     }
 
     private static double ParseGil(string s)

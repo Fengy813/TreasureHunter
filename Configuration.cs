@@ -63,8 +63,29 @@ public class Configuration
     /// <summary>贡献者昵称（随任务上报，便于站点隔离溯源）</summary>
     public string SiteContributor { get; set; } = "";
 
-    /// <summary>发送后端：0鲶鱼精邮差 1内置原生(实验) 2仅剪贴板</summary>
-    public int SendBackend { get; set; } = 0;
+    /// <summary>发送后端：0鲶鱼精邮差 1内置原生(默认) 2仅剪贴板</summary>
+    public int SendBackend { get; set; } = 1;
+
+    /// <summary>观测站自动上传（关闭=手动模式：仅暂存，点手动上传才传）</summary>
+    public bool SiteUploadEnabled { get; set; } = false;
+
+    /// <summary>包级只读观察开关（默认关）</summary>
+    public bool PacketObserveEnabled { get; set; } = false;
+
+    /// <summary>包级观察知情同意（第三方工具风险自负）</summary>
+    public bool PacketObserveConsent { get; set; } = false;
+
+    /// <summary>原始包落盘校准（仅调试）</summary>
+    public bool PacketRawCapture { get; set; } = false;
+
+    /// <summary>同意时的游戏版本闸门</summary>
+    public string PacketGateVersion { get; set; } = "";
+
+    /// <summary>贡献数据知情同意（上传前置，规范§5.5）</summary>
+    public bool SiteConsentGiven { get; set; } = false;
+
+    /// <summary>单人模式：同时收个人战利品(083E)</summary>
+    public bool SiteSinglePlayerMode { get; set; } = false;
     #endregion
 
     #region 提醒自定义（语句+频道：0默语 1小队）
