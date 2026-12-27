@@ -354,7 +354,9 @@ public class LogParser : IDisposable
         if (dp.Success)
         {
             if (RecentDup(text)) return;
-            _data.AddDoorPosition(dp.Groups["pos"].Value);
+            var pos = dp.Groups["pos"].Value;
+            _data.AddDoorPosition(pos);
+            if (int.TryParse(TreasureData.NormalizeRouteDigits(pos), out var ord)) _data.SiteChatOrdinal(ord);
             DoorOpened?.Invoke();
             return;
         }

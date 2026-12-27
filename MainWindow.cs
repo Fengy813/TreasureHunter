@@ -652,14 +652,14 @@ public class MainWindow : Window, IDisposable
             }
             if (!any) ImGui.TextColored(SubText, "暂无选门记录");
             if (_data.CurrentDoorPath.Count > 0)
-                ImGui.TextColored(Butter, $"进行中: {TreasureData.NormalizeRouteDigits(string.Concat(_data.CurrentDoorPath.Where(p => p != "X")))}");
+                ImGui.TextColored(Butter, $"进行中: {string.Concat(_data.SiteVisibleLayers.Select(l => TreasureData.DoorDigit(l.chosen_door)))}");
         });
 
         DrawCard("本次副本记录（逐层）", () =>
         {
             var layers = _data.SiteVisibleLayers;
-            if (layers.Count == 0) { ImGui.TextColored(SubText, "进入 G10/深层后自动记录"); return; }
-            if (ImGui.BeginTable("RunLayers", 6, ImGuiTableFlags.Borders | ImGuiTableFlags.RowBg | ImGuiTableFlags.SizingFixedFit))
+            if (layers.Count == 0) { ImGui.TextColored(SubText, "进入任意登记宝物库(10张含神殿/盘子)后自动记录；出本保留最近一趟"); return; }
+            if (ImGui.BeginTable("RunLayers", 7, ImGuiTableFlags.Borders | ImGuiTableFlags.RowBg | ImGuiTableFlags.SizingFixedFit))
             {
                 ImGui.TableSetupColumn("层");
                 ImGui.TableSetupColumn("怪物");
@@ -667,6 +667,7 @@ public class MainWindow : Window, IDisposable
                 ImGui.TableSetupColumn("战利品");
                 ImGui.TableSetupColumn("选门");
                 ImGui.TableSetupColumn("结果");
+                ImGui.TableSetupColumn("交叉验证");
                 ImGui.TableHeadersRow();
                 foreach (var ly in layers)
                 {
@@ -676,7 +677,10 @@ public class MainWindow : Window, IDisposable
                     ImGui.TableNextColumn(); ImGui.Text(string.Join(",", ly.special_monsters.Select(o => o is Dictionary<string, object> d ? $"{d["name"]}x{d["count"]}" : "")));
                     ImGui.TableNextColumn(); ImGui.TextWrapped(string.Join(",", ly.items));
                     ImGui.TableNextColumn(); ImGui.Text(ly.chosen_door ?? "-");
-                    ImGui.TableNextColumn(); ImGui.Text(ly.success == null ? "进行中" : ly.success is bool b ? (b ? "成功" : "失败") : "保送");
+                    ImGui.TableNextColumn(); ImGui.Text(ly.success == null ? "进行中" : ly.success is bool b ? (b ? "成功" : "失败") : ly.success.ToString()!);
+                    ImGui.TableNextColumn();
+                    if (ly.cross_ok) ImGui.TextColored(GoodGreen, "通过");
+                    else ImGui.TextColored(BadRed, string.Join("/", ly.cross_issues));
                 }
                 ImGui.EndTable();
             }
@@ -809,11 +813,13 @@ public class MainWindow : Window, IDisposable
         ImGui.Spacing();
 
         bool up = _config.SiteUploadEnabled;
-        ImGui.BeginDisabled(!SiteApi.UploadAllowed);
+        ImGui.BeginDisabled(!SiteApi.UploadAllowed || !_config.CrossValidateFull);
         if (ImGui.Checkbox("自动上传（出本即传；关闭=手动模式）", ref up)) _config.SiteUploadEnabled = up;
         ImGui.EndDisabled();
-        if (!SiteApi.UploadAllowed)
-            ImGui.TextColored(Butter, "测试期：上传已硬锁，仅本地暂存/导出供标定");
+        bool xv = _config.CrossValidateFull;
+        if (ImGui.Checkbox("全面交叉验证（开启后才允许打开上传开关）", ref xv)) _config.CrossValidateFull = xv;
+        if (!_config.CrossValidateFull)
+            ImGui.TextColored(Butter, "未开启全面交叉验证：上传开关锁定，仅本地暂存/导出供标定");
         bool consent = _config.SiteConsentGiven;
         if (ImGui.Checkbox("我同意贡献数据到观测站（上传前置）", ref consent)) _config.SiteConsentGiven = consent;
         bool single = _config.SiteSinglePlayerMode;
@@ -836,11 +842,11 @@ public class MainWindow : Window, IDisposable
         ImGui.Spacing();
         if (UiUtil.Button("连接测试", U)) _ = _plugin.Api.TestConnectAsync();
         ImGui.SameLine();
-        if (UiUtil.Button("同步预测数据", U)) _ = _plugin.Api.FetchRecommendAsync(_data.SiteMapType);
+        if (UiUtil.Button("同步预测数据", U)) _ = _plugin.SyncRecommend();
         ImGui.SameLine();
         if (UiUtil.Button("打开观测站网站", U)) _plugin.OpenObservatory();
         ImGui.Spacing();
-        ImGui.BeginDisabled(!SiteApi.UploadAllowed);
+        ImGui.BeginDisabled(!SiteApi.UploadAllowed || !_config.CrossValidateFull);
         if (UiUtil.Button($"手动上传待传({_plugin.SitePendingCount})", U)) _ = _plugin.Api.FlushAsync();
         ImGui.EndDisabled();
         ImGui.SameLine();

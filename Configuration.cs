@@ -90,8 +90,11 @@ public class Configuration
     /// <summary>开启宝箱后自动发送小队</summary>
     public bool CofferAutoParty { get; set; } = false;
 
-    /// <summary>宝箱小队语句模板（{items}=本层战利品）</summary>
-    public string CofferPartyText { get; set; } = "宝箱已开启：{items}";
+    /// <summary>宝箱小队语句模板（{advice}=本站选门建议 {items}=本层战利品）</summary>
+    public string CofferPartyText { get; set; } = "{advice}";
+
+    /// <summary>全面交叉验证（上传开关前置条件）</summary>
+    public bool CrossValidateFull { get; set; } = false;
 
     /// <summary>标定快照：物体差分落盘 object_capture.jsonl</summary>
     public bool CalibCapture { get; set; } = false;

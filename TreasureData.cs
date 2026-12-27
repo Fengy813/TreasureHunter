@@ -293,10 +293,16 @@ public class TreasureData
     {
         if (CurrentDoorPath.Count == 0) return;
         var key = string.IsNullOrEmpty(CurrentTier) ? "G8" : CurrentTier;
-        var digits = string.Concat(CurrentDoorPath.Where(p => p != "X"));
+        // 路线数字=各层实际选门（左1中2右3），而非闸区序号
+        var digits = string.Concat((_siteTask?.layers ?? new List<SiteLayer>()).Select(l => DoorDigit(l.chosen_door)))
+                   + DoorDigit(_siteLayer?.chosen_door);
+        if (digits.Length == 0) digits = string.Concat(CurrentDoorPath.Where(p => p != "X"));
         Tier(key).DoorRuns.Add($"{DateTime.Now:HH:mm} {digits}");
         CurrentDoorPath.Clear();
     }
+
+    /// <summary>选门→路线数字（左1中2右3）</summary>
+    public static string DoorDigit(string? d) => d == "左" ? "1" : d == "中" ? "2" : d == "右" ? "3" : "";
 
     /// <summary>层→地图简称（报表/路线显示用）</summary>
     public static string TierMapName(string tier) => tier switch
@@ -548,6 +554,10 @@ public class TreasureData
         public bool plate_opened;
         public string? plate_result;
         public string? plate_rule;
+        public bool cross_ok;
+        public List<string> cross_issues = new();
+        public List<string> dir_sources = new();
+        public List<string> result_sources = new();
     }
 
     [Serializable]
@@ -584,20 +594,44 @@ public class TreasureData
     private int _trapCount;
     private DateTime _lastAdvanceTime = DateTime.MinValue;
     private readonly Dictionary<ulong, uint> _doorSig = new();
+    private readonly HashSet<string> _dirSources = new();
+    private readonly HashSet<string> _resSources = new();
+    private int _chatOrdinal;
+    private bool _cofferOpened;
+    private DateTime _layerStart = DateTime.Now;
     private string? _lastLootName;
     private DateTime _lastLootTime;
 
-    private static readonly HashSet<string> SiteMonsters = new()
+    /// <summary>全地图特殊怪内置表（站点 allowed_specials 会动态补充）</summary>
+    private static readonly Dictionary<string, string[]> SpecialsByMap = new()
     {
-        "运河绵羊", "运河刺草球", "运河浮蝶", "运河苔小妖",
-        "运河裂钳蟹", "运河魔法风扇", "运河石鳍鲨", "运河血飞蛾",
-        "运河陀罗", "运河大脚巨猿", "运河海石龟", "运河海栖马",
-        "运河阿剌克涅", "运河乌洛里石", "运河守卫", "运河蝎",
-        "运河狗灵", "运河榴弹怪", "运河爆弹怪", "运河鸦天狗",
-        "运河高牢怪龙", "运河弥诺陶洛斯", "运河紫魔花", "运河树精",
+        ["G8"] = new[] { "哥布林寻宝猎人", "强欲陷阱" },
+        ["G10"] = new[] { "艾卜哈拉木", "运河王后", "鲶鱼精盗贼", "强欲陷阱" },
+        ["G10_DEEP"] = new[] { "艾卜哈拉木", "运河王后", "鲶鱼精盗贼", "强欲陷阱" },
+        ["G10_PLATE"] = new[] { "强欲陷阱" },
+        ["G12"] = new[] { "强欲陷阱" },
+        ["G12_PLATE"] = new[] { "强欲陷阱" },
+        ["G14"] = new[] { "强欲陷阱" },
+        ["G15"] = new[] { "强欲陷阱" },
+        ["G17"] = new[] { "强欲陷阱" },
+        ["G18"] = new[] { "强欲陷阱" },
     };
-    private static readonly HashSet<string> SiteSpecials = new()
-        { "艾卜哈拉木", "运河王后", "鲶鱼精盗贼", "强欲陷阱" };
+    private HashSet<string> _specialWl = new() { "强欲陷阱" };
+
+    public bool IsSpecialName(string n) => _specialWl.Contains(n);
+
+    /// <summary>合并站点下发的特殊怪白名单（全地图通用）</summary>
+    public void MergeSpecialWhitelist(IEnumerable<string> names)
+    {
+        foreach (var n in names) _specialWl.Add(n);
+    }
+
+    /// <summary>特殊怪判定入口：白名单内记特殊怪，否则走普通怪窗口</summary>
+    public void SiteSpecialAny(string n, ulong id)
+    {
+        if (_specialWl.Contains(n)) SiteSpecial(n, id);
+        else SiteMonsterAny(n, id);
+    }
 
     public void SiteMonster(string n)
     {
@@ -625,6 +659,11 @@ public class TreasureData
     {
         if (_siteLayer != null) _siteLayer.transform = true;
     }
+
+    public void NoteDir(string src) { if (!_dirSources.Contains(src)) _dirSources.Add(src); }
+    public void NoteRes(string src) { if (!_resSources.Contains(src)) _resSources.Add(src); }
+    public void SiteCoffer() => _cofferOpened = true;
+    public void SiteChatOrdinal(int n) => _chatOrdinal = n;
 
     /// <summary>开门聊天=交叉校验/兜底：状态机已结算则忽略；冲突→unknown</summary>
     public void SiteDoorOpened(float px, float py, float pz)
@@ -656,6 +695,7 @@ public class TreasureData
                 }
                 if (dir != null) SitePick(dir, src);
             }
+            NoteDir("chat"); NoteRes("chat");
             AdvanceLayer(true);
         }
         else if (_siteLayer.success is bool b && !b)
@@ -669,9 +709,11 @@ public class TreasureData
     public void SiteDoorFlip(ulong id)
     {
         if (_siteTask == null || _siteLayer == null || _siteLayer.success != null) return;
+        if (!_siteWaiting && _failStart == null) return; // 已结算后的翻转/消失不再换层（修多余空行）
         var dir = RoomPairDir(id);
         if (dir == null && _siteDoors.TryGetValue(id, out var v))
             dir = v.X > 15 ? "右" : v.X < -15 ? "左" : (v.X >= -2 && v.X <= 2 ? "中" : null);
+        dir = NormalizeDoor(dir, id);
         if (_failStart != null)
         {
             if (id == _failedEntity) return; // 已失败的那扇再动不算
@@ -684,6 +726,7 @@ public class TreasureData
             _siteLayer.door_source = "state";
             _chosenEntity = id;
         }
+        NoteDir("state"); NoteRes("state");
         AdvanceLayer(true, dir);
     }
 
@@ -702,6 +745,7 @@ public class TreasureData
         {
             _trapCount++;
             var dir = _failedEntity != 0 ? RoomPairDir(_failedEntity) : _siteLayer.chosen_door;
+            NoteRes("trap");
             AdvanceLayer(false, dir); // 两扇都失败→取第一扇失败方向
         }
     }
@@ -724,6 +768,8 @@ public class TreasureData
         _failedEntity = 0;
         _trapCount = 0;
         _lastAdvanceTime = DateTime.Now;
+        _dirSources.Clear(); _resSources.Clear(); _chatOrdinal = 0; _cofferOpened = false;
+        _layerStart = DateTime.Now;
     }
 
     /// <summary>同房间门对：|ΔY|≤5 |ΔZ|≤5 |ΔX|≤80，X差1.5内同门；X最小左/最大右/中间中</summary>
@@ -795,7 +841,16 @@ public class TreasureData
         var dir = RoomPairDir(id);
         if (dir == null && _siteDoors.TryGetValue(id, out var v))
             dir = v.X > 15 ? "右" : v.X < -15 ? "左" : (v.X >= -2 && v.X <= 2 ? "中" : null);
+        dir = NormalizeDoor(dir, id);
         if (dir != null) SitePick(dir, "target");
+    }
+
+    /// <summary>2门图不允许"中"；按门位X符号归左右</summary>
+    private string? NormalizeDoor(string? dir, ulong id)
+    {
+        if (dir == "中" && _siteTask?.door_count == 2)
+            dir = _siteDoors.TryGetValue(id, out var v) ? (v.X >= 0 ? "右" : "左") : null;
+        return dir;
     }
 
     public bool SiteDoorWaiting => _siteWaiting && _siteLayer != null;
@@ -811,6 +866,8 @@ public class TreasureData
             map_type = mapType, map_id = mapId, zone_name = zone, mode = mode, door_count = doorCount,
             start_time = Iso(),
         };
+        _specialWl = new HashSet<string> { "强欲陷阱" };
+        if (SpecialsByMap.TryGetValue(mapId, out var sp)) foreach (var s in sp) _specialWl.Add(s);
         _siteLayerNum = 1;
         _siteLayer = new SiteLayer { layer_num = 1 };
         _siteWaiting = false;
@@ -848,6 +905,8 @@ public class TreasureData
         _failStart = null;
         _failedEntity = 0;
         _trapCount = 0;
+        _dirSources.Clear(); _resSources.Clear(); _chatOrdinal = 0; _cofferOpened = false;
+        _layerStart = DateTime.Now;
     }
 
     /// <summary>状态机：钥匙60s未选门→chosen=null；选门30s无结果→unknown</summary>
@@ -864,12 +923,14 @@ public class TreasureData
         else if (_failStart != null && (now - _failStart.Value).TotalSeconds > 35)
         {
             var dir = _failedEntity != 0 ? RoomPairDir(_failedEntity) : _siteLayer.chosen_door;
+            NoteRes("timeout");
             AdvanceLayer(false, dir); // 35s 无另一扇成功→fail
         }
         else if (_siteLayer.chosen_door != null && _siteLayer.success == null
                  && (now - _choiceTime).TotalSeconds > 30)
         {
             _siteLayer.success = "unknown";
+            NoteRes("timeout");
         }
     }
 
@@ -916,6 +977,7 @@ public class TreasureData
         _siteLayer.door_source = source;
         _choiceTime = DateTime.Now;
         _armTime = DateTime.Now;
+        NoteDir(source);
         _siteWaiting = false;
     }
 
@@ -937,10 +999,30 @@ public class TreasureData
     {
         if (_siteLayer != null)
         {
+            // 全面交叉验证：方向/结果需多源一致；层号/物品/时间线核对
+            var issues = new List<string>();
+            var dirOk = _siteLayer.chosen_door == null
+                || _dirSources.Count >= 2
+                || (_dirSources.Contains("state") && _dirSources.Contains("chat"))
+                || (_dirSources.Contains("manual") && _dirSources.Contains("state"));
+            if (!dirOk) issues.Add("方向单源/冲突");
+            var resOk = _siteLayer.success is bool
+                && (_resSources.Count >= 2 || (_resSources.Contains("state") && _resSources.Contains("chat")));
+            if (_siteLayer.success == null && _siteLayer.chosen_door != null) issues.Add("结果未决");
+            else if (!resOk && _siteLayer.success is bool) issues.Add("结果单源");
+            if (_chatOrdinal != 0 && _chatOrdinal != _siteLayer.layer_num) issues.Add($"层号不符(聊天{_chatOrdinal})");
+            if (_siteLayer.items.Count > 0 && !_cofferOpened) issues.Add("物品无宝箱事件佐证");
+            if ((DateTime.Now - _layerStart).TotalSeconds < 3) issues.Add("层时长异常");
+            _siteLayer.cross_ok = issues.Count == 0;
+            _siteLayer.cross_issues = issues;
+            _siteLayer.dir_sources = _dirSources.ToList();
+            _siteLayer.result_sources = _resSources.ToList();
             if (_siteTask!.mode == "plate")
             {
                 if (_siteLayer.plate_opened && _siteLayer.plate_result == null)
                     _siteLayer.plate_result = ok ? "success" : "fail";
+                _siteLayer.cross_ok = _siteLayer.plate_opened;
+                if (!_siteLayer.plate_opened) _siteLayer.cross_issues = new List<string> { "plate未开启" };
             }
             else if (_siteLayer.chosen_door != null && _siteLayer.success == null)
             {

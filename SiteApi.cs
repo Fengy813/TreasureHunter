@@ -18,8 +18,8 @@ namespace TreasureHunter;
 /// </summary>
 public class SiteApi
 {
-    /// <summary>测试期硬锁：false=禁止任何上传（开关置灰），仅本地暂存/导出</summary>
-    public const bool UploadAllowed = false;
+    /// <summary>上传总闸：运行时还需 cfg.CrossValidateFull=true 才放行</summary>
+    public const bool UploadAllowed = true;
 
     private const string UploadUrl = "https://heikadi.top/FF14ds/WBKJ/deep/upload.php";
     private const string RecommendUrl = "https://heikadi.top/FF14ds/WBKJ/deep/recommend.php";
@@ -98,7 +98,7 @@ public class SiteApi
         _pending.Add(env);
         Save();
         LastValidation = env.validation;
-        if (!UploadAllowed) { Status = "测试期禁止上传，仅本地暂存"; return; }
+        if (!UploadAllowed || !_cfg.CrossValidateFull) { Status = "未开启全面交叉验证，仅本地暂存"; return; }
         if (!_cfg.SiteConsentGiven) { Status = "未同意贡献，仅本地暂存"; return; }
         if (env.validation.Count > 0) { Status = "校验未过，暂不上传: " + env.validation[0]; return; }
         if (_cfg.SiteUploadEnabled && !Quarantined) _ = FlushAsync();
@@ -187,7 +187,7 @@ public class SiteApi
     /// <summary>组装 schema v2 请求体（严格字段集）</summary>
     public string BuildPayload(TreasureData.SiteTask t)
     {
-        var layers = t.layers.Take(50).Select(l => new JObject
+        var layers = t.layers.Where(l => l.cross_ok).Take(50).Select(l => new JObject
         {
             ["layer_num"] = l.layer_num,
             ["monster"] = l.monster,
@@ -239,7 +239,7 @@ public class SiteApi
     #region 上传
     public async Task FlushAsync()
     {
-        if (!UploadAllowed) { Status = "测试期禁止上传"; return; }
+        if (!UploadAllowed || !_cfg.CrossValidateFull) { Status = "未开启全面交叉验证，停止上传"; return; }
         if (!_cfg.SiteConsentGiven) { Status = "未同意贡献，停止上传"; return; }
         if (Quarantined) { Status = "来源被隔离，已停传"; return; }
         while (_pending.Count > 0)
@@ -349,6 +349,18 @@ public class SiteApi
 
     public record DoorStat(string Door, int Total, int Success, double Rate, double Wilson);
 
+    /// <summary>站点下发的特殊怪白名单（全地图通用，动态补充内置表）</summary>
+    public List<string> GetAllowedSpecials(string? mapId)
+    {
+        var res = new List<string>();
+        var node = Recommend?["allowed_specials"];
+        if (node is JArray arr)
+            foreach (var x in arr) res.Add(x.ToString());
+        else if (node is JObject obj && mapId != null && obj[mapId] is JArray ma)
+            foreach (var x in ma) res.Add(x.ToString());
+        return res;
+    }
+
     public List<DoorStat> GetDoorStats(string mapId, int layer, string? monster, List<(string name, int count)> specials)
     {
         var empty = new List<DoorStat>();
@@ -394,7 +406,7 @@ public class SiteApi
 
     public void Tick()
     {
-        if (!UploadAllowed) return;
+        if (!UploadAllowed || !_cfg.CrossValidateFull) return;
         if (_cfg.SiteConsentGiven && _cfg.SiteUploadEnabled && !Quarantined && _pending.Count > 0
             && (DateTime.Now - _lastSend).TotalSeconds > Math.Max(_retryAfter, 5))
             _ = FlushAsync();

@@ -50,6 +50,7 @@ public sealed class Plugin : IDalamudPlugin
     private readonly PacketObserver _observer;
     private DateTime _lastRec = DateTime.MinValue;
     private HashSet<ulong> _prevDoorIds = new();
+    private string? _lastWlMap;
     private HashSet<ulong> _prevNpcIds = new();
     private Dictionary<ulong, string> _prevAll = new();
 
@@ -152,9 +153,23 @@ public sealed class Plugin : IDalamudPlugin
         };
         _logParser.CofferOpened += () =>
         {
+            _data.SiteCoffer();
             if (!_config.CofferAutoParty) return;
             var items = string.Join("、", _data.SiteVisibleLayers.LastOrDefault()?.items ?? new List<string>());
-            SendParty(_config.CofferPartyText.Replace("{items}", items.Length > 0 ? items : "无"));
+            var advice = "暂无样本建议";
+            var cur = _data.SiteVisibleLayers.LastOrDefault();
+            if (cur != null && _data.SiteMapType != null)
+            {
+                var specials = cur.special_monsters.OfType<Dictionary<string, object>>()
+                    .Select(d => (name: d["name"].ToString()!, count: Convert.ToInt32(d["count"]))).ToList();
+                var stats = _api.GetDoorStats(_data.SiteMapType, cur.layer_num, cur.monster, specials);
+                if (stats.Count > 0)
+                {
+                    var b = stats[0];
+                    advice = $"推荐{b.Door}门 成功率{b.Rate * 100:F1}% 样本{b.Total} 置信下界{b.Wilson * 100:F1}%";
+                }
+            }
+            SendParty(_config.CofferPartyText.Replace("{advice}", advice).Replace("{items}", items.Length > 0 ? items : "无"));
         };
         _logParser.DutyEnd += summary => SendReminder(_config.DutyEndChannel,
             _config.DutyEndText.Replace("{maps}", _data.MapNum.ToString())
@@ -404,6 +419,11 @@ public sealed class Plugin : IDalamudPlugin
     private void RecordDuty()
     {
         if (!_config.SiteAutoRecord || _data.SiteMapType == null) return;
+        if (_data.SiteMapType != _lastWlMap)
+        {
+            _lastWlMap = _data.SiteMapType;
+            _data.MergeSpecialWhitelist(_api.GetAllowedSpecials(_lastWlMap));
+        }
         if ((DateTime.Now - _lastRec).TotalMilliseconds < 200) return;
         _lastRec = DateTime.Now;
         try
@@ -423,7 +443,7 @@ public sealed class Plugin : IDalamudPlugin
                 if (obj.ObjectKind == Dalamud.Game.ClientState.Objects.Enums.ObjectKind.BattleNpc)
                 {
                     curNpc.Add(obj.GameObjectId);
-                    if (SiteSpecialNames.Contains(name)) _data.SiteSpecial(name, obj.GameObjectId);
+                    if (_data.IsSpecialName(name)) _data.SiteSpecial(name, obj.GameObjectId);
                     else if (((uint)obj.GameObjectId >> 28) == 4 && obj.OwnerId == 0)
                         _data.SiteMonsterAny(name, obj.GameObjectId);
                 }
@@ -457,20 +477,15 @@ public sealed class Plugin : IDalamudPlugin
         catch (Exception ex) { _log.Debug($"副本记录异常: {ex.Message}"); }
     }
 
-    private static readonly HashSet<string> SiteMonsterNames = new()
-    {
-        "运河绵羊", "运河刺草球", "运河浮蝶", "运河苔小妖",
-        "运河裂钳蟹", "运河魔法风扇", "运河石鳍鲨", "运河血飞蛾",
-        "运河陀罗", "运河大脚巨猿", "运河海石龟", "运河海栖马",
-        "运河阿剌克涅", "运河乌洛里石", "运河守卫", "运河蝎",
-        "运河狗灵", "运河榴弹怪", "运河爆弹怪", "运河鸦天狗",
-        "运河高牢怪龙", "运河弥诺陶洛斯", "运河紫魔花", "运河树精",
-    };
-    private static readonly HashSet<string> SiteSpecialNames = new()
-        { "艾卜哈拉木", "运河王后", "鲶鱼精盗贼", "强欲陷阱" };
-
     #region 观测站本地待传队列（等接口秘钥后补传）
     public SiteApi Api => _api;
+
+    /// <summary>同步预测数据并合并站点特殊怪白名单（全地图）</summary>
+    public async Task SyncRecommend()
+    {
+        await _api.FetchRecommendAsync(_data.SiteMapType);
+        _data.MergeSpecialWhitelist(_api.GetAllowedSpecials(_data.SiteMapType));
+    }
 
     public PacketObserver Observer => _observer;
 
