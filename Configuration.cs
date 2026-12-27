@@ -96,15 +96,15 @@ public class Configuration
     /// <summary>实时预测显示频道：0默语 1小队</summary>
     public int ForecastChannel { get; set; } = 0;
 
-    /// <summary>开门预测（观测站选门建议）发送至小队；关闭走预测频道（默认默语）</summary>
-    public bool DoorAdviceToParty { get; set; } = false;
+    /// <summary>开门预测（观测站选门建议）发送频道：0默语 1小队</summary>
+    public int DoorAdviceChannel { get; set; } = 0;
     #endregion
 
     #region 提醒自定义（语句+频道：0默语 1小队）
-    public int RollChannel { get; set; } = 0;
+    public int RollChannel { get; set; } = 1;
     public string RollText { get; set; } = "roll一下点/捡皮袋/宝箱!<1><2><3>";
 
-    public int DoorGlowChannel { get; set; } = 0;
+    public int DoorGlowChannel { get; set; } = 1;
     public string DoorGlowText { get; set; } = "{door}{door}{door}！！<1><2><3>";
 
     public int DutyEndChannel { get; set; } = 0;

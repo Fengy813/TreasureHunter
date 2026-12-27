@@ -767,13 +767,13 @@ public sealed class Plugin : IDalamudPlugin
 
         var combo = cur.monster;
         if (specials.Count > 0) combo += "+" + string.Join("+", specials.Select(s => s.name));
-        var top = stats[0];
-        // 各门按左/中/右固定顺序列出成功率
+        var top = stats[0]; // Wilson 95% 置信下界最高者
+        // 各门按左/中/右固定顺序列出置信下界（Wilson 95%）
         var doorRates = string.Join(" ", stats
             .OrderBy(s => s.Door == "左" ? 0 : s.Door == "中" ? 1 : s.Door == "右" ? 2 : 3)
-            .Select(s => $"{s.Door}门{s.Rate * 100:F1}%"));
-        var msg = $"[挖宝会计] 第{cur.layer_num}层 {combo}，推荐{top.Door}门，样本{top.Total}，各门 {doorRates}";
-        if (_config.DoorAdviceToParty) SendParty(msg);
+            .Select(s => $"{s.Door}门{s.Wilson * 100:F1}%"));
+        var msg = $"[挖宝会计] 第{cur.layer_num}层 {combo}，推荐{top.Door}门，样本{top.Total}，各门下界 {doorRates}";
+        if (_config.DoorAdviceChannel == 1) SendParty(msg);
         else SendForecast(msg);
         _lastDoorAdviceAt = now;
     }

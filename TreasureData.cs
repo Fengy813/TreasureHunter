@@ -187,7 +187,7 @@ public class TreasureData
         CurrentDungeon = ""; CurrentTier = ""; CurrentIsTemple = false;
         ReachedBottom = ZpBossDown = XmBossDown = ElephantDown = false;
         CurrentDoorPath.Clear(); CurrentPortalFloors.Clear(); LayerRuns.Clear();
-        _siteHistory.Clear(); _siteTask = null; _siteLayer = null; _lastSiteTask = null;
+        _siteHistory.Clear(); _siteTask = null; _siteLayer = null; _lastSiteTask = null; _siteSeq = 0;
         Events.Clear();
         StartTime = DateTime.Now;
         _accum = TimeSpan.Zero;
@@ -631,6 +631,8 @@ public class TreasureData
     private int _hudOrdinal;
     /// <summary>深层(G10_DEEP)中门 X 锚点：进入副本后由门候选动态铆钉，小于=左、大于=右</summary>
     private float? _deepMidX;
+    /// <summary>副本序号计数器（第几张图，第一个副本=1，之后累加；deep_split 继承）</summary>
+    private int _siteSeq;
     private bool _cofferOpened;
     private DateTime _layerStart = DateTime.Now;
     private string? _lastLootName;
@@ -640,15 +642,15 @@ public class TreasureData
     private static readonly Dictionary<string, string[]> SpecialsByMap = new()
     {
         ["G8"] = new[] { "哥布林寻宝猎人", "强欲陷阱" },
-        ["G10"] = new[] { "艾卜哈拉木", "运河王后", "鲶鱼精盗贼", "强欲陷阱" },
-        ["G10_DEEP"] = new[] { "艾卜哈拉木", "运河王后", "鲶鱼精盗贼", "强欲陷阱" },
-        ["G10_PLATE"] = new[] { "强欲陷阱" },
+        ["G10"] = new[] { "艾卜哈拉木", "运河王后", "鲶鱼精盗贼", "强欲陷阱", "运河洋葱", "运河番茄", "运河茄子", "运河蒜头" },
+        ["G10_DEEP"] = new[] { "艾卜哈拉木", "运河王后", "鲶鱼精盗贼", "强欲陷阱", "运河洋葱", "运河番茄", "运河茄子", "运河蒜头" },
+        ["G10_PLATE"] = new[] { "强欲陷阱", "金鲶", "神殿象魔", "神殿番茄", "神殿茄子", "神殿蒜头", "神殿洋葱", "神殿王后" },
         ["G12"] = new[] { "强欲陷阱" },
-        ["G12_PLATE"] = new[] { "强欲陷阱" },
+        ["G12_PLATE"] = new[] { "强欲陷阱", "宝库守护者", "神秘番茄", "神秘洋葱", "神秘蒜头", "神秘王后", "神秘茄子", "水妖魔术师" },
         ["G14"] = new[] { "强欲陷阱" },
-        ["G15"] = new[] { "强欲陷阱" },
+        ["G15"] = new[] { "强欲陷阱", "育体吕萨", "育体王后", "育体番茄", "育体茄子", "育体洋葱", "育体拉姆帕斯" },
         ["G17"] = new[] { "强欲陷阱" },
-        ["G18"] = new[] { "强欲陷阱" },
+        ["G18"] = new[] { "强欲陷阱", "金库守卫", "金库洋葱", "金库王后", "金库茄子", "金库蒜头", "金库番茄", "黄金猫" },
     };
     private HashSet<string> _specialWl = new() { "强欲陷阱" };
 
@@ -975,7 +977,7 @@ public class TreasureData
     public void SiteStart(string mapType, string mapId, string zone, string mode, int doorCount)
     {
         var isDeepSplit = _lastSiteTask != null && _lastSiteTask.map_id == "G10" && mapId == "G10_DEEP";
-        var mapIndex = isDeepSplit && _lastSiteTask != null ? _lastSiteTask.map_index : MapNum + 1;
+        var mapIndex = isDeepSplit && _lastSiteTask != null ? _lastSiteTask.map_index : ++_siteSeq;
         _siteTask = new SiteTask
         {
             map_type = mapType, map_id = mapId, zone_name = zone, mode = mode, door_count = doorCount,

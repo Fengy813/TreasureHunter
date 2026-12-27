@@ -719,14 +719,14 @@ public class MainWindow : Window, IDisposable
     {
         if (ImGui.BeginTable($"RunLayers_{id}", 8, ImGuiTableFlags.Borders | ImGuiTableFlags.RowBg | ImGuiTableFlags.SizingFixedFit))
         {
-            ImGui.TableSetupColumn("层");
-            ImGui.TableSetupColumn("怪物");
-            ImGui.TableSetupColumn("特殊怪");
-            ImGui.TableSetupColumn("战利品");
-            ImGui.TableSetupColumn("选门");
-            ImGui.TableSetupColumn("结果");
-            ImGui.TableSetupColumn("转盘召唤");
-            ImGui.TableSetupColumn("交叉验证");
+            ImGui.TableSetupColumn("层", ImGuiTableColumnFlags.WidthFixed, 32 * U);
+            ImGui.TableSetupColumn("怪物", ImGuiTableColumnFlags.WidthFixed, 120 * U);
+            ImGui.TableSetupColumn("特殊怪", ImGuiTableColumnFlags.WidthFixed, 110 * U);
+            ImGui.TableSetupColumn("战利品", ImGuiTableColumnFlags.WidthFixed, 110 * U);
+            ImGui.TableSetupColumn("选门", ImGuiTableColumnFlags.WidthFixed, 44 * U);
+            ImGui.TableSetupColumn("结果", ImGuiTableColumnFlags.WidthFixed, 50 * U);
+            ImGui.TableSetupColumn("转盘召唤", ImGuiTableColumnFlags.WidthFixed, 70 * U);
+            ImGui.TableSetupColumn("交叉验证", ImGuiTableColumnFlags.WidthFixed, 90 * U);
             ImGui.TableHeadersRow();
             foreach (var ly in layers)
             {
