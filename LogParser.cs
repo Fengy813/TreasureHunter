@@ -59,8 +59,6 @@ public class LogParser : IDisposable
     private static readonly Regex GilReceived = new(@"^获得了(?<g>[\d,]+)金币。$", RegexOptions.Compiled);
     // 传送费消耗（两种常见句式）
     private static readonly Regex TeleportFee = new(@"^(支付了(?<g>[\d,]+)金币的传送费|传送费(?<g>[\d,]+)金币已支付)。$", RegexOptions.Compiled);
-    // 购买地图（市场/商店聊天句式）
-    private static readonly Regex MapBought = new(@"^购买了“(?<item>.+?)”([×xX*＊](?<n>\d+))?。$", RegexOptions.Compiled);
     // 选门骰子关键词
     private static readonly Regex DiceCmd = new(@"^选门(3|三选一)?$", RegexOptions.Compiled);
     // 观测站采集关键词
@@ -156,14 +154,11 @@ public class LogParser : IDisposable
     };
     #endregion
 
-    private readonly PriceService _prices;
-
-    public LogParser(IChatGui chatGui, Configuration config, TreasureData data, PriceService prices)
+    public LogParser(IChatGui chatGui, Configuration config, TreasureData data)
     {
         _chatGui = chatGui;
         _config = config;
         _data = data;
-        _prices = prices;
         _chatGui.ChatMessage += OnChatMessage;
     }
 
@@ -253,33 +248,6 @@ public class LogParser : IDisposable
         if (tp.Success)
         {
             _data.AddTeleportCost(ParseGil(tp.Groups["g"].Value));
-            return;
-        }
-
-        // ---- 购买地图自动记录（仅白名单） ----
-        var mb = MapBought.Match(text);
-        if (mb.Success)
-        {
-            if (RecentDup(text)) return;
-            var item = new string(mb.Groups["item"].Value.Where(c => c < 0xE000 || c > 0xF8FF).ToArray()).Trim();
-            if (item.Length == 0) return;
-            if (_config.MapAutoRecord && _config.MapPrices.ContainsKey(item))
-            {
-                int n = 1;
-                if (mb.Groups["n"].Success) int.TryParse(mb.Groups["n"].Value, out n);
-                if (n < 1) n = 1;
-                double unit = _prices.TryGetPrice(item, out var wan) ? wan * 10000
-                    : (_config.MapPrices.TryGetValue(item, out var g) ? g : 0);
-                if (unit > 0)
-                {
-                    _data.AddMapPurchaseCost(unit * n);
-                    Echo?.Invoke($"自动记录买图: {item} x{n} ≈ {unit * n:N0} G");
-                }
-                else
-                {
-                    Echo?.Invoke($"买图 {item} 无可用单价，请在设置填写地图单价");
-                }
-            }
             return;
         }
 

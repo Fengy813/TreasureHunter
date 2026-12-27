@@ -474,18 +474,18 @@ public class MainWindow : Window, IDisposable
         {
             DrawCard("进行中", () =>
             {
-                ImGui.TextColored(TextColor, _data.CurrentDungeon);
+                ImGui.TextWrapped(_data.CurrentDungeon);
                 if (_data.CurrentPortalFloors.Count > 0)
                 {
                     ImGui.TextColored(SubText, "本洞层数:");
                     ImGui.SameLine();
-                    ImGui.TextColored(Lavender, string.Join(" → ", _data.CurrentPortalFloors));
+                    ImGui.TextWrapped(string.Join(" → ", _data.CurrentPortalFloors));
                 }
                 if (_data.CurrentDoorPath.Count > 0)
                 {
                     ImGui.TextColored(SubText, "当前选门:");
                     ImGui.SameLine();
-                    ImGui.TextColored(Sky, string.Join("-", _data.CurrentDoorPath));
+                    ImGui.TextWrapped(string.Join("-", _data.CurrentDoorPath));
                 }
             });
         }
@@ -554,9 +554,7 @@ public class MainWindow : Window, IDisposable
             foreach (var kv in sp)
             {
                 ImGui.Bullet();
-                ImGui.TextColored(TextColor, kv.Key);
-                ImGui.SameLine(220 * U);
-                ImGui.TextColored(TextColor, $"x{kv.Value}");
+                ImGui.TextWrapped($"{kv.Key} x{kv.Value}");
             }
         });
 
@@ -584,7 +582,7 @@ public class MainWindow : Window, IDisposable
                     {
                         var price = TreasureData.PriceOf(_config, kv.Key);
                         ImGui.TableNextRow();
-                        ImGui.TableNextColumn(); ImGui.Text(kv.Key);
+                        ImGui.TableNextColumn(); ImGui.TextWrapped(kv.Key);
                         ImGui.TableNextColumn(); ImGui.Text($"x{kv.Value}");
                         ImGui.TableNextColumn(); ImGui.Text($"{price * 10000:N0}");
                         ImGui.TableNextColumn(); ImGui.Text($"{price * kv.Value * 10000:N0}");
@@ -607,9 +605,7 @@ public class MainWindow : Window, IDisposable
                     foreach (var kv in tierShown)
                     {
                         ImGui.Bullet();
-                        ImGui.TextColored(TextColor, kv.Key);
-                        ImGui.SameLine(220 * U);
-                        ImGui.TextColored(TextColor, $"x{kv.Value}");
+                        ImGui.TextWrapped($"{kv.Key} x{kv.Value}");
                     }
                     ImGui.Unindent(8);
                 }
@@ -648,11 +644,11 @@ public class MainWindow : Window, IDisposable
                 if (kv.Value.DoorRuns.Count == 0) continue;
                 any = true;
                 for (int i = 0; i < kv.Value.DoorRuns.Count; i++)
-                    ImGui.TextColored(TextColor, TreasureData.FormatRun(kv.Value.DoorRuns[i], i + 1, TreasureData.TierMapName(kv.Key)));
+                    ImGui.TextWrapped(TreasureData.FormatRun(kv.Value.DoorRuns[i], i + 1, TreasureData.TierMapName(kv.Key)));
             }
             if (!any) ImGui.TextColored(SubText, "暂无选门记录");
             if (_data.CurrentDoorPath.Count > 0)
-                ImGui.TextColored(Butter, $"进行中: {string.Concat(_data.SiteVisibleLayers.Select(l => TreasureData.DoorDigit(l.chosen_door)))}");
+                ImGui.TextWrapped($"进行中: {string.Concat(_data.SiteVisibleLayers.Select(l => TreasureData.DoorDigit(l.chosen_door)))}");
         });
 
         DrawCard("本次副本记录（逐层）", () =>
@@ -673,8 +669,8 @@ public class MainWindow : Window, IDisposable
                 {
                     ImGui.TableNextRow();
                     ImGui.TableNextColumn(); ImGui.Text(ly.layer_num.ToString());
-                    ImGui.TableNextColumn(); ImGui.Text(ly.monster ?? "-");
-                    ImGui.TableNextColumn(); ImGui.Text(string.Join(",", ly.special_monsters.Select(o => o is Dictionary<string, object> d ? $"{d["name"]}x{d["count"]}" : "")));
+                    ImGui.TableNextColumn(); ImGui.TextWrapped(ly.monster ?? "-");
+                    ImGui.TableNextColumn(); ImGui.TextWrapped(string.Join(",", ly.special_monsters.Select(o => o is Dictionary<string, object> d ? $"{d["name"]}x{d["count"]}" : "")));
                     ImGui.TableNextColumn(); ImGui.TextWrapped(string.Join(",", ly.items));
                     ImGui.TableNextColumn(); ImGui.Text(ly.chosen_door ?? "-");
                     ImGui.TableNextColumn(); ImGui.Text(ly.success switch
@@ -686,9 +682,9 @@ public class MainWindow : Window, IDisposable
                     });
                     ImGui.TableNextColumn();
                     if (!ly.cross_ok)
-                        ImGui.TextColored(BadRed, string.Join("/", ly.cross_issues));
+                        ImGui.TextWrapped(string.Join("/", ly.cross_issues));
                     else if (ly.cross_warnings.Count > 0)
-                        ImGui.TextColored(Butter, "已记录·" + string.Join("/", ly.cross_warnings));
+                        ImGui.TextWrapped("已记录·" + string.Join("/", ly.cross_warnings));
                     else
                         ImGui.TextColored(GoodGreen, "通过");
                 }
@@ -749,7 +745,7 @@ public class MainWindow : Window, IDisposable
             for (int i = _data.Events.Count - 1; i >= Math.Max(0, _data.Events.Count - 200); i--)
             {
                 var e = _data.Events[i];
-                ImGui.TextColored(SubText, $"[{e.Time:HH:mm:ss}] {e.Description}");
+                ImGui.TextWrapped($"[{e.Time:HH:mm:ss}] {e.Description}");
             }
             ImGui.EndChild();
         }
@@ -769,9 +765,9 @@ public class MainWindow : Window, IDisposable
                 ImGui.TextColored(TextColor, $"{s.MapNum}图　{s.GreenMapNum}绿　{s.PortalNum}洞　{s.BottomNum}底　{s.TempleNum}神殿");
                 ImGui.TextColored(s.Profit >= 0 ? GoodGreen : BadRed, $"盈亏 {(s.Profit >= 0 ? "+" : "")}{s.Profit:N0} G");
                 if (s.Items.Count > 0)
-                    ImGui.TextColored(SubText, string.Join("　", s.Items));
+                    ImGui.TextWrapped(string.Join("　", s.Items));
                 if (!string.IsNullOrEmpty(s.RouteSummary))
-                    ImGui.TextColored(TextColor, TreasureData.FormatRouteSummary(s.RouteSummary));
+                    ImGui.TextWrapped(TreasureData.FormatRouteSummary(s.RouteSummary));
             });
         }
     }
@@ -780,7 +776,7 @@ public class MainWindow : Window, IDisposable
     #region 骰子
     private void DrawObservatory()
     {
-        DrawCard("本站样本选门建议", () =>
+        DrawCard("开门结果预测（实时）", () =>
         {
             var layers = _data.SiteVisibleLayers;
             var cur = layers.Count > 0 ? layers[layers.Count - 1] : null;
@@ -801,7 +797,7 @@ public class MainWindow : Window, IDisposable
                 return;
             }
             var best = stats[0];
-            ImGui.TextColored(Sakura, $"推荐: {best.Door}门　成功率 {best.Rate * 100:F1}%　样本 {best.Total}　置信下界 {best.Wilson * 100:F1}%");
+            ImGui.TextWrapped($"推荐: {best.Door}门　成功率 {best.Rate * 100:F1}%　样本 {best.Total}　置信下界 {best.Wilson * 100:F1}%");
             if (ImGui.BeginTable("Advice", 4, ImGuiTableFlags.Borders | ImGuiTableFlags.RowBg | ImGuiTableFlags.SizingFixedFit))
             {
                 ImGui.TableSetupColumn("门");
@@ -816,6 +812,41 @@ public class MainWindow : Window, IDisposable
                     ImGui.TableNextColumn(); ImGui.Text($"{s.Rate * 100:F1}%");
                     ImGui.TableNextColumn(); ImGui.Text(s.Total.ToString());
                     ImGui.TableNextColumn(); ImGui.Text($"{s.Wilson * 100:F1}%");
+                }
+                ImGui.EndTable();
+            }
+        });
+        ImGui.Spacing();
+
+        DrawCard("转盘召唤预测（实时）", () =>
+        {
+            var mapId = _data.SiteMapId;
+            if (!_data.SiteModePlate || string.IsNullOrEmpty(mapId))
+            {
+                ImGui.TextWrapped("进入神殿（盘子）后按当前层对照全站样本预测转盘召唤类型");
+                return;
+            }
+            var cur = _data.SiteVisibleLayers.LastOrDefault();
+            var stats = _plugin.Api.GetPlateStats(mapId, cur?.layer_num ?? 1);
+            if (stats.Count == 0)
+            {
+                ImGui.TextWrapped("暂无该层转盘样本（先同步预测数据）");
+                return;
+            }
+            var best = stats[0];
+            ImGui.TextWrapped($"预测召唤: {best.Summon}　概率 {best.Rate * 100:F1}%　样本 {best.Count}");
+            if (ImGui.BeginTable("PlateAdvice", 3, ImGuiTableFlags.Borders | ImGuiTableFlags.RowBg | ImGuiTableFlags.SizingFixedFit))
+            {
+                ImGui.TableSetupColumn("召唤类型");
+                ImGui.TableSetupColumn("概率");
+                ImGui.TableSetupColumn("样本");
+                ImGui.TableHeadersRow();
+                foreach (var s in stats)
+                {
+                    ImGui.TableNextRow();
+                    ImGui.TableNextColumn(); ImGui.TextWrapped(s.Summon);
+                    ImGui.TableNextColumn(); ImGui.Text($"{s.Rate * 100:F1}%");
+                    ImGui.TableNextColumn(); ImGui.Text(s.Count.ToString());
                 }
                 ImGui.EndTable();
             }
@@ -845,7 +876,7 @@ public class MainWindow : Window, IDisposable
         ImGui.TextColored(SubText, $"状态: {_plugin.Api.Status}　待传: {_plugin.SitePendingCount}");
         ImGui.TextColored(SubText, $"连通: {_plugin.Api.ConnectStatus}");
         if (_plugin.Api.LastValidation.Count > 0)
-            ImGui.TextColored(BadRed, "规范校验: " + string.Join("；", _plugin.Api.LastValidation));
+            ImGui.TextWrapped("规范校验: " + string.Join("；", _plugin.Api.LastValidation));
         else
             ImGui.TextColored(GoodGreen, "规范校验: 通过（schema2/注册表/字段/限额）");
         ImGui.TextColored(SubText, $"怪物感知: {_plugin.MonsterDetector.Status}　Hook: {_plugin.MonsterDetector.HookStatus}");
@@ -874,7 +905,7 @@ public class MainWindow : Window, IDisposable
         ImGui.Spacing();
         DrawCard("包级只读观察（实验·安全优先）", () =>
         {
-            ImGui.TextColored(BadRed, "第三方注入/钩子存在违反用户协议的风险，无法保证零封号；仅只读、不改包不发包。启用即视为知情同意。");
+            ImGui.TextWrapped("第三方注入/钩子存在违反用户协议的风险，无法保证零封号；仅只读、不改包不发包。启用即视为知情同意。");
             bool pconsent = _config.PacketObserveConsent;
             if (ImGui.Checkbox("我已了解风险并同意（版本变化自动停用）", ref pconsent)) _config.PacketObserveConsent = pconsent;
             bool en = _config.PacketObserveEnabled;
@@ -924,7 +955,7 @@ public class MainWindow : Window, IDisposable
             }
             ImGui.Spacing();
             ImGui.TextColored(TextColor, $"本次: {_diceResult ?? "—"}");
-            ImGui.TextColored(SubText, "最近: " + string.Join(" ", _diceRolls));
+            ImGui.TextWrapped("最近: " + string.Join(" ", _diceRolls));
         });
     }
     #endregion

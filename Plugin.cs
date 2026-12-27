@@ -46,15 +46,24 @@ public sealed class Plugin : IDalamudPlugin
     private readonly IObjectTable _objectTable;
     private readonly ITargetManager _targetManager;
     private readonly IPartyList _partyList;
+    private readonly IGameGui _gameGui;
+    private readonly IDataManager _dataManager;
     private readonly SiteApi _api;
     private readonly PacketObserver _observer;
     private readonly MonsterDetector _monsterDetector;
+    private readonly TreasurePredictor _predictor;
     private DateTime _lastRec = DateTime.MinValue;
     private DateTime _lastChannelWarn = DateTime.MinValue;
     private HashSet<ulong> _prevDoorIds = new();
     private string? _lastWlMap;
     private Dictionary<ulong, uint> _prevNpcIds = new();
     private Dictionary<ulong, string> _prevAll = new();
+    private long _lastGil = -1;
+    private DateTime _lastGilPoll = DateTime.MinValue;
+    private uint _lastHoverItem;
+    private DateTime _lastHoverAt = DateTime.MinValue;
+    private readonly Dictionary<uint, string> _itemNameCache = new();
+    private DateTime _lastForecastAt = DateTime.MinValue;
 
     // 贴图（嵌入资源）
     private readonly ISharedImmediateTexture _ballTexture;
@@ -81,6 +90,8 @@ public sealed class Plugin : IDalamudPlugin
         IObjectTable objectTable,
         ITargetManager targetManager,
         IPartyList partyList,
+        IGameGui gameGui,
+        IGameInteropProvider gameInteropProvider,
         ISigScanner sigScanner,
         ITextureProvider textureProvider)
     {
@@ -92,6 +103,8 @@ public sealed class Plugin : IDalamudPlugin
         _objectTable = objectTable;
         _targetManager = targetManager;
         _partyList = partyList;
+        _gameGui = gameGui;
+        _dataManager = dataManager;
 
         // 从嵌入资源加载贴图（悬浮球 + 窗口图标）
         var asm = typeof(Plugin).Assembly;
@@ -123,6 +136,13 @@ public sealed class Plugin : IDalamudPlugin
         if (_config.SiteAutoRecord)
             _monsterDetector.Enable(_config.CalibCapture);
 
+        // 宝藏库实时预测（转盘召唤 / 开门结果）
+        _predictor = new TreasurePredictor(gameInteropProvider, log);
+        _predictor.OnWheel += (map, summon) =>
+            _chatGui.Print($"[挖宝会计] 转盘预测: {map} → {summon}");
+        _predictor.OnGate += (round, ok) =>
+            _chatGui.Print($"[挖宝会计] 开门预测: 第{round}轮 {(ok ? "成功" : "失败")}");
+
         // 初始化窗口系统
         _windowSystem = new WindowSystem("TreasureHunter");
 
@@ -146,7 +166,7 @@ public sealed class Plugin : IDalamudPlugin
         _floatBall.IsOpen = !_config.MainWindowVisible;
 
         // 初始化日志解析器
-        _logParser = new LogParser(_chatGui, _config, _data, _prices);
+        _logParser = new LogParser(_chatGui, _config, _data);
 
         // 绑定日志解析事件（默语/提醒行为）
         _logParser.Echo += msg => _chatGui.Print($"[挖宝会计] {msg}");
@@ -915,6 +935,103 @@ public sealed class Plugin : IDalamudPlugin
 
     #region UI 绘制
 
+    /// <summary>读当前金币余额（FFXIVClientStructs InventoryManager）</summary>
+    private static unsafe long ReadGil()
+    {
+        try
+        {
+            var m = FFXIVClientStructs.FFXIV.Client.Game.InventoryManager.Instance();
+            return m == null ? -1 : m->GetGil();
+        }
+        catch { return -1; }
+    }
+
+    /// <summary>最近悬停物品名（20 秒窗口，Lumina Item 名称）</summary>
+    private string RecentItemName(DateTime now)
+    {
+        if (_lastHoverItem == 0 || (now - _lastHoverAt).TotalSeconds > 20) return "";
+        if (_itemNameCache.TryGetValue(_lastHoverItem, out var name)) return name;
+        try
+        {
+            var row = _dataManager.GetExcelSheet<Lumina.Excel.Sheets.Item>()?.GetRowOrDefault(_lastHoverItem);
+            name = row?.Name.ToString() ?? "";
+            _itemNameCache[_lastHoverItem] = name;
+            return name;
+        }
+        catch { return ""; }
+    }
+
+    /// <summary>金币余额差值检测买图：余额减少 + 悬停物品名命中白名单 → 记录买图支出（参考 SGT GilLedger 做法）</summary>
+    private void TrackMapPurchase()
+    {
+        if (!_config.MapAutoRecord) return;
+        var now = DateTime.Now;
+        if ((now - _lastGilPoll).TotalMilliseconds < 300) return;
+        _lastGilPoll = now;
+
+        var hover = _gameGui.HoveredItem;
+        if (hover != 0)
+        {
+            var h = hover;
+            if (h > 1_000_000) h -= 1_000_000; // HQ 物品 ID 偏移
+            if (h > 0 && h <= uint.MaxValue)
+            {
+                _lastHoverItem = (uint)h;
+                _lastHoverAt = now;
+            }
+        }
+
+        long gil = ReadGil();
+        if (gil < 0) return;
+        if (_lastGil < 0) { _lastGil = gil; return; }
+        if (gil >= _lastGil) { _lastGil = gil; return; }
+
+        var delta = _lastGil - gil; // 支出额（G）
+        _lastGil = gil;
+
+        var itemName = RecentItemName(now);
+        if (string.IsNullOrEmpty(itemName) || !_config.MapPrices.ContainsKey(itemName)) return;
+
+        _data.AddMapPurchaseCost(delta);
+        _chatGui.Print($"[挖宝会计] 自动记录买图: {itemName} ≈ {delta:N0} G");
+    }
+
+    /// <summary>实时预测：选门等待时提示开门结果、神殿内提示转盘召唤（基于站点统计，10 秒节流）</summary>
+    private void ForecastNotify()
+    {
+        if (_api.Recommend == null) return; // 未同步站点预测数据
+        var now = DateTime.Now;
+        if ((now - _lastForecastAt).TotalSeconds < 10) return;
+        var mapId = _data.SiteMapId;
+        if (string.IsNullOrEmpty(mapId)) return;
+
+        if (_data.SiteDoorWaiting)
+        {
+            var cur = _data.SiteVisibleLayers.LastOrDefault();
+            if (cur == null) return;
+            var specials = cur.special_monsters.OfType<Dictionary<string, object>>()
+                .Select(d => (name: d["name"].ToString()!, count: Convert.ToInt32(d["count"]))).ToList();
+            var stats = _api.GetDoorStats(mapId, cur.layer_num, cur.monster, specials);
+            if (stats.Count > 0)
+            {
+                var b = stats[0];
+                _chatGui.Print($"[挖宝会计] 开门预测: {b.Door}门 成功率{b.Rate * 100:F1}%　样本{b.Total}　置信下界{b.Wilson * 100:F1}%");
+                _lastForecastAt = now;
+            }
+        }
+        else if (_data.SiteModePlate)
+        {
+            var cur = _data.SiteVisibleLayers.LastOrDefault();
+            var stats = _api.GetPlateStats(mapId, cur?.layer_num ?? 1);
+            if (stats.Count > 0)
+            {
+                var b = stats[0];
+                _chatGui.Print($"[挖宝会计] 转盘预测: {b.Summon}　概率{b.Rate * 100:F1}%　样本{b.Count}");
+                _lastForecastAt = now;
+            }
+        }
+    }
+
     private void DrawUI()
     {
         _data.TrimEvents();
@@ -925,6 +1042,8 @@ public sealed class Plugin : IDalamudPlugin
         _data.SiteTick(DateTime.Now);
         RecordDuty();
         SyncPartySnapshot();
+        TrackMapPurchase();
+        ForecastNotify();
         if (_config.PersistSession && (DateTime.Now - _lastSessionSave).TotalSeconds > 15) SaveSession();
         _windowSystem.Draw();
     }
@@ -941,6 +1060,7 @@ public sealed class Plugin : IDalamudPlugin
 
         if (_config.PersistSession) SaveSession();
         _monsterDetector.Dispose();
+        _predictor.Dispose();
         _observer.Dispose();
         _logParser?.Dispose();
         _commandManager.RemoveHandler(CommandName);
