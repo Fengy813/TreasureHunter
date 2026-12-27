@@ -95,6 +95,9 @@ public class Configuration
 
     /// <summary>实时预测显示频道：0默语 1小队</summary>
     public int ForecastChannel { get; set; } = 0;
+
+    /// <summary>开门预测（观测站选门建议）发送至小队；关闭走预测频道（默认默语）</summary>
+    public bool DoorAdviceToParty { get; set; } = false;
     #endregion
 
     #region 提醒自定义（语句+频道：0默语 1小队）

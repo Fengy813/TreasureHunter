@@ -187,6 +187,7 @@ public class TreasureData
         CurrentDungeon = ""; CurrentTier = ""; CurrentIsTemple = false;
         ReachedBottom = ZpBossDown = XmBossDown = ElephantDown = false;
         CurrentDoorPath.Clear(); CurrentPortalFloors.Clear(); LayerRuns.Clear();
+        _siteHistory.Clear(); _siteTask = null; _siteLayer = null; _lastSiteTask = null;
         Events.Clear();
         StartTime = DateTime.Now;
         _accum = TimeSpan.Zero;
@@ -398,6 +399,9 @@ public class TreasureData
     /// <summary>最近一次完成的任务（供本次副本记录回看与自检信封）</summary>
     public SiteTask? SiteLastTask => _lastSiteTask;
 
+    /// <summary>已完成的副本历史（最多 50 次，最新在前）</summary>
+    public IReadOnlyList<SiteTask> SiteHistory => _siteHistory;
+
     /// <summary>boss击倒（各层选门/转盘下底 + 额外怪成功）</summary>
     public void BossDefeated(string tier, bool isZp, bool isElephant)
     {
@@ -598,10 +602,13 @@ public class TreasureData
         public string source = "TreasureHunter";
         public string plugin_version = "";
         public string nickname = "";
+        /// <summary>本张图序号（第几张图，deep_split 继承上一段）</summary>
+        public int map_index;
     }
 
     private SiteTask? _siteTask;
     private SiteTask? _lastSiteTask;
+    private readonly List<SiteTask> _siteHistory = new(); // 最多 50 次，最新在前
     private SiteLayer? _siteLayer;
     private bool _siteWaiting;
     private string? _siteGlow;
@@ -967,10 +974,13 @@ public class TreasureData
 
     public void SiteStart(string mapType, string mapId, string zone, string mode, int doorCount)
     {
+        var isDeepSplit = _lastSiteTask != null && _lastSiteTask.map_id == "G10" && mapId == "G10_DEEP";
+        var mapIndex = isDeepSplit && _lastSiteTask != null ? _lastSiteTask.map_index : MapNum + 1;
         _siteTask = new SiteTask
         {
             map_type = mapType, map_id = mapId, zone_name = zone, mode = mode, door_count = doorCount,
             start_time = Iso(),
+            map_index = mapIndex,
         };
         _specialWl = new HashSet<string> { "强欲陷阱" };
         if (SpecialsByMap.TryGetValue(mapId, out var sp)) foreach (var s in sp) _specialWl.Add(s);
@@ -1205,6 +1215,9 @@ public class TreasureData
         _siteTask = null;
         _siteLayer = null;
         _siteWaiting = false;
+        // 保留最多 50 次副本记录，最新在前
+        _siteHistory.Insert(0, t);
+        while (_siteHistory.Count > 50) _siteHistory.RemoveAt(_siteHistory.Count - 1);
         return t;
     }
     #endregion

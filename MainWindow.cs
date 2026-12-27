@@ -663,45 +663,42 @@ public class MainWindow : Window, IDisposable
 
         DrawCard("本次副本记录（逐层）", () =>
         {
-            var layers = _data.SiteVisibleLayers;
-            if (layers.Count == 0) { ImGui.TextColored(SubText, "进入任意登记宝物库(10张含神殿/盘子)后自动记录；出本保留最近一趟"); return; }
-            if (ImGui.BeginTable("RunLayers", 8, ImGuiTableFlags.Borders | ImGuiTableFlags.RowBg | ImGuiTableFlags.SizingFixedFit))
+            // 进行中的副本置顶
+            if (_data.SiteMapId != null)
             {
-                ImGui.TableSetupColumn("层");
-                ImGui.TableSetupColumn("怪物");
-                ImGui.TableSetupColumn("特殊怪");
-                ImGui.TableSetupColumn("战利品");
-                ImGui.TableSetupColumn("选门");
-                ImGui.TableSetupColumn("结果");
-                ImGui.TableSetupColumn("转盘召唤");
-                ImGui.TableSetupColumn("交叉验证");
-                ImGui.TableHeadersRow();
-                foreach (var ly in layers)
+                var curLayers = _data.SiteVisibleLayers;
+                if (curLayers.Count > 0)
                 {
-                    ImGui.TableNextRow();
-                    ImGui.TableNextColumn(); ImGui.Text(ly.layer_num.ToString());
-                    ImGui.TableNextColumn(); ImGui.TextWrapped(string.Join(",", ly.monsters));
-                    ImGui.TableNextColumn(); ImGui.TextWrapped(string.Join(",", ly.special_monsters.Select(o => o is Dictionary<string, object> d ? $"{d["name"]}x{d["count"]}" : "")));
-                    ImGui.TableNextColumn(); ImGui.TextWrapped(string.Join(",", ly.items));
-                    ImGui.TableNextColumn(); ImGui.Text(ly.chosen_door ?? "-");
-                    ImGui.TableNextColumn(); ImGui.Text(ly.success switch
+                    if (ImGui.CollapsingHeader($"进行中 · {_data.SiteMapType ?? ""}", ImGuiTreeNodeFlags.DefaultOpen))
                     {
-                        TreasureData.DoorResult.Pending => "进行中",
-                        TreasureData.DoorResult.Success => "成功",
-                        TreasureData.DoorResult.Fail => "失败",
-                        _ => "未知",
-                    });
-                    ImGui.TableNextColumn(); ImGui.TextWrapped(ly.plate_summon ?? "-");
-                    ImGui.TableNextColumn();
-                    if (!ly.cross_ok)
-                        ImGui.TextWrapped(string.Join("/", ly.cross_issues));
-                    else if (ly.cross_warnings.Count > 0)
-                        ImGui.TextWrapped("已记录·" + string.Join("/", ly.cross_warnings));
-                    else
-                        ImGui.TextColored(GoodGreen, "通过");
+                        ImGui.Indent(8 * U);
+                        DrawLayerTable(curLayers, "cur");
+                        ImGui.Unindent(8 * U);
+                    }
                 }
-                ImGui.EndTable();
             }
+
+            var history = _data.SiteHistory;
+            if (history.Count == 0)
+            {
+                if (_data.SiteMapId == null)
+                    ImGui.TextColored(SubText, "进入挖宝副本后自动记录，出本保留最近 50 次");
+                return;
+            }
+
+            // 历史：最新在前（第 N 张图 → 第 1 张图），滑条滚动，按次折叠
+            ImGui.BeginChild("SiteHistoryScroll", new Vector2(0, 400 * U), true, ImGuiWindowFlags.AlwaysVerticalScrollbar);
+            for (int i = 0; i < history.Count; i++)
+            {
+                var t = history[i];
+                if (ImGui.CollapsingHeader($"第 {t.map_index} 张图 · {t.zone_name}"))
+                {
+                    ImGui.Indent(8 * U);
+                    DrawLayerTable(t.layers, $"h{i}");
+                    ImGui.Unindent(8 * U);
+                }
+            }
+            ImGui.EndChild();
         });
 
         DrawCard("下底统计", () =>
@@ -715,6 +712,48 @@ public class MainWindow : Window, IDisposable
             }
             if (!any) ImGui.TextColored(SubText, "暂无下底记录");
         });
+    }
+
+    /// <summary>逐层记录表（本次副本记录折叠面板内复用）</summary>
+    private void DrawLayerTable(List<TreasureData.SiteLayer> layers, string id)
+    {
+        if (ImGui.BeginTable($"RunLayers_{id}", 8, ImGuiTableFlags.Borders | ImGuiTableFlags.RowBg | ImGuiTableFlags.SizingFixedFit))
+        {
+            ImGui.TableSetupColumn("层");
+            ImGui.TableSetupColumn("怪物");
+            ImGui.TableSetupColumn("特殊怪");
+            ImGui.TableSetupColumn("战利品");
+            ImGui.TableSetupColumn("选门");
+            ImGui.TableSetupColumn("结果");
+            ImGui.TableSetupColumn("转盘召唤");
+            ImGui.TableSetupColumn("交叉验证");
+            ImGui.TableHeadersRow();
+            foreach (var ly in layers)
+            {
+                ImGui.TableNextRow();
+                ImGui.TableNextColumn(); ImGui.Text(ly.layer_num.ToString());
+                ImGui.TableNextColumn(); ImGui.TextWrapped(string.Join(",", ly.monsters));
+                ImGui.TableNextColumn(); ImGui.TextWrapped(string.Join(",", ly.special_monsters.Select(o => o is Dictionary<string, object> d ? $"{d["name"]}x{d["count"]}" : "")));
+                ImGui.TableNextColumn(); ImGui.TextWrapped(string.Join(",", ly.items));
+                ImGui.TableNextColumn(); ImGui.Text(ly.chosen_door ?? "-");
+                ImGui.TableNextColumn(); ImGui.Text(ly.success switch
+                {
+                    TreasureData.DoorResult.Pending => "进行中",
+                    TreasureData.DoorResult.Success => "成功",
+                    TreasureData.DoorResult.Fail => "失败",
+                    _ => "未知",
+                });
+                ImGui.TableNextColumn(); ImGui.TextWrapped(ly.plate_summon ?? "-");
+                ImGui.TableNextColumn();
+                if (!ly.cross_ok)
+                    ImGui.TextWrapped(string.Join("/", ly.cross_issues));
+                else if (ly.cross_warnings.Count > 0)
+                    ImGui.TextWrapped("已记录·" + string.Join("/", ly.cross_warnings));
+                else
+                    ImGui.TextColored(GoodGreen, "通过");
+            }
+            ImGui.EndTable();
+        }
     }
     #endregion
 

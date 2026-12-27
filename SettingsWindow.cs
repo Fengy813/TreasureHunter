@@ -758,6 +758,8 @@ public class SettingsWindow : Window, IDisposable
         ImGui.PushItemWidth(90 * U);
         if (ImGui.Combo("频道##forecast", ref fc, fchans, fchans.Length)) _config.ForecastChannel = fc;
         ImGui.PopItemWidth();
+        bool dap = _config.DoorAdviceToParty;
+        if (ImGui.Checkbox("开门预测（选门建议）发送至小队", ref dap)) _config.DoorAdviceToParty = dap;
         ImGui.TextColored(SubText, "关闭后仍预测并写入逐层记录，但不发送到任何频道");
     }
 
