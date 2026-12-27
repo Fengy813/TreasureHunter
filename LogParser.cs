@@ -71,7 +71,6 @@ public class LogParser : IDisposable
     private static readonly Regex TrapForceRx = new(@"陷阱发动.*被强制传送出宝物库", RegexOptions.Compiled);
     private static readonly Regex PlateMagicRx = new(@"启动了召唤魔法阵", RegexOptions.Compiled);
     private static readonly Regex PlateSummonNumRx = new(@"第\s*([一二三四五六七\d]+)\s*/\s*5\s*召唤", RegexOptions.Compiled);
-    private static readonly Regex DoorGateRx = new(@"陷阱发动，栅栏被打开了", RegexOptions.Compiled);
     private static readonly Regex CofferRx = new(@"开启了宝箱|宝箱被打开了", RegexOptions.Compiled);
     private static readonly Regex LayerCountdownRx = new(@"距离?第(?<ord>[一二三四五六七八九十\d]+)闸区(?:被)?封锁还有", RegexOptions.Compiled);
     private static readonly Regex SiteGlowRx = new(@"(左侧|右侧|中间)的门发光了", RegexOptions.Compiled);
@@ -87,8 +86,10 @@ public class LogParser : IDisposable
     private static readonly Regex Portal = new(@"^通往宝物库的传送魔纹出现了！$", RegexOptions.Compiled);
     // 最终区
     private static readonly Regex FinalUnlock = new(@"^(最终区|最终闸区)的封锁解除了……$", RegexOptions.Compiled);
-    // 选门位置记录1
+    // 选门位置记录1 / 门图层号（打开了通往第N区的大门）
     private static readonly Regex DoorPos = new(@"^(打开了通往|距)第(?<pos>[^闸]+?)闸?区(的大门！|被封锁还有)", RegexOptions.Compiled);
+    // 门图分层边界：打倒了所有敌人
+    private static readonly Regex AllEnemiesDownRx = new(@"打倒了所有敌人", RegexOptions.Compiled);
     // 全神殿计算 / 2.层数记录
     private static readonly Regex FloorRitual = new(@"(发动了)?(?<yishi>下级召唤|小梦怡情|中级召唤|中梦悦性|上级召唤|大梦安神|召唤式变动|特殊召唤|奇梦抚心|召唤失败)(，|！)", RegexOptions.Compiled);
     // 各层下底boss
@@ -338,12 +339,15 @@ public class LogParser : IDisposable
             return;
         }
 
-        // ---- 选门位置记录1 ----
+        // ---- 门图层号 / 选门位置记录 ----
         var dp = DoorPos.Match(text);
         if (dp.Success)
         {
             if (RecentDup(text)) return;
             var pos = dp.Groups["pos"].Value;
+            // 打开了通往第N区的大门 → 按 N 校准层号
+            if (text.StartsWith("打开了通往") && int.TryParse(TreasureData.NormalizeRouteDigits(pos), out var gateOrd))
+                _data.SiteDoorGateNumber(gateOrd);
             _data.AddDoorPosition(pos);
             if (int.TryParse(TreasureData.NormalizeRouteDigits(pos), out var ord)) _data.SiteChatOrdinal(ord);
             DoorOpened?.Invoke();
@@ -463,10 +467,10 @@ public class LogParser : IDisposable
             _data.SitePlateMagic();  // 递增 echo 层数信号（交替验证）
             return;
         }
-        if (DoorGateRx.IsMatch(text))
+        if (AllEnemiesDownRx.IsMatch(text))
         {
             if (RecentDup(text)) return;
-            _data.SiteDoorGateOpened(); // 门图栅栏被打开（echo 层数信号）
+            _data.SiteAllEnemiesDown(); // 门图分层边界（打倒了所有敌人）
             return;
         }
         if (GreedRx.IsMatch(text))

@@ -188,7 +188,7 @@ public class TreasureData
         ReachedBottom = ZpBossDown = XmBossDown = ElephantDown = false;
         CurrentDoorPath.Clear(); CurrentPortalFloors.Clear(); LayerRuns.Clear();
         _siteHistory.Clear(); _siteTask = null; _siteLayer = null; _lastSiteTask = null; _siteSeq = 0;
-        _plateMagicCount = 0; _doorGateCount = 0;
+        _plateMagicCount = 0;
         Events.Clear();
         StartTime = DateTime.Now;
         _accum = TimeSpan.Zero;
@@ -516,6 +516,7 @@ public class TreasureData
         public bool TimerRunning;
         public DateTime SavedAt;
         public string RecruitmentText = "";
+        public List<SiteTask> SiteHistory = new();
     }
 
     public SessionState ExportState() => new()
@@ -529,6 +530,7 @@ public class TreasureData
         TimerRunning = TimerRunning,
         SavedAt = DateTime.Now,
         RecruitmentText = RecruitmentText,
+        SiteHistory = _siteHistory.ToList(),
     };
 
     public void ImportState(SessionState s)
@@ -542,6 +544,12 @@ public class TreasureData
         TimerRunning = s.TimerRunning;
         _runStart = s.TimerRunning ? DateTime.Now : null;
         RecruitmentText = s.RecruitmentText ?? "";
+        // 恢复副本历史（本次选门记录逐层），更新/卸载重装后不丢失
+        _siteHistory.Clear();
+        if (s.SiteHistory != null)
+            foreach (var t in s.SiteHistory)
+                if (t != null) _siteHistory.Add(t);
+        while (_siteHistory.Count > 50) _siteHistory.RemoveAt(_siteHistory.Count - 1);
     }
     #endregion
 
@@ -631,7 +639,6 @@ public class TreasureData
     private int _echoOrdinal;
     private int _hudOrdinal;
     private int _plateMagicCount;
-    private int _doorGateCount;
     /// <summary>深层(G10_DEEP)中门 X 锚点：进入副本后由门候选动态铆钉，小于=左、大于=右</summary>
     private float? _deepMidX;
     /// <summary>副本序号计数器（第几张图，第一个副本=1，之后累加；deep_split 继承）</summary>
@@ -915,17 +922,6 @@ public class TreasureData
         if (_siteLayer != null)
         {
             _siteDoors[id] = new Vector3(x, y, z);
-            // 坐标定位层数：仅门图(door)使用，门 Y=100→第1层，每 50 递减一层（Y=50→2 / 0→3 / -50→4 / -100→5）
-            // 神殿(plate)无门，不得用坐标定位（交互物 EventObj 会被误当门候选导致层数错误）
-            if (_siteTask?.mode == "door")
-            {
-                var coordLayer = (int)Math.Round((100f - y) / 50f) + 1;
-                if (coordLayer >= 1 && coordLayer != _siteLayer.layer_num)
-                {
-                    _siteLayer.layer_num = coordLayer;
-                    _siteLayerNum = coordLayer;
-                }
-            }
             // 深层(G10_DEEP)：进入副本后首次集齐 3 扇门时，用中位 X 铆钉为中门锚点（小于=左，大于=右）
             if (_siteTask?.map_id == "G10_DEEP" && _deepMidX == null && _siteDoors.Count >= 3)
             {
@@ -1007,7 +1003,7 @@ public class TreasureData
         _siteGlow = null;
         _flipTime = DateTime.MinValue;
         _deepMidX = null; // 深层中门锚点：进入副本时重置，随门候选动态铆钉
-        _plateMagicCount = 0; _doorGateCount = 0;
+        _plateMagicCount = 0;
     }
 
     /// <summary>层→开放API地图注册表</summary>
@@ -1154,12 +1150,27 @@ public class TreasureData
         SiteLayerHint(_plateMagicCount, "echo");
     }
 
-    /// <summary>门图栅栏被打开（默语）：递增开门次数，作为 echo 层数信号</summary>
-    public void SiteDoorGateOpened()
+    /// <summary>门图：打倒了所有敌人（分层边界，当前层结算后往下层）</summary>
+    public void SiteAllEnemiesDown()
     {
         if (_siteTask?.mode != "door") return;
-        _doorGateCount++;
-        SiteLayerHint(_doorGateCount, "echo");
+        ResolvePending(true);
+        _siteLayerNum++;
+        _siteLayer = new SiteLayer { layer_num = _siteLayerNum };
+        Events.Add(new TreasureEvent { Time = DateTime.Now, Type = TreasureEventType.FloorReached, Description = $"抵达第{_siteLayerNum}层" });
+        _siteWaiting = false;
+    }
+
+    /// <summary>门图：打开了通往第N区的大门（按数字校准层号为 N）</summary>
+    public void SiteDoorGateNumber(int n)
+    {
+        if (_siteTask?.mode != "door") return;
+        if (n < 1) return;
+        if (_siteLayer != null && _siteLayer.layer_num != n)
+        {
+            _siteLayer.layer_num = n;
+            _siteLayerNum = n;
+        }
     }
 
     /// <summary>记录当前层开门结果网络包预测（优先于状态机判定）</summary>
