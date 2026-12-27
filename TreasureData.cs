@@ -622,6 +622,8 @@ public class TreasureData
     private int _chatOrdinal;
     private int _echoOrdinal;
     private int _hudOrdinal;
+    /// <summary>深层(G10_DEEP)中门 X 锚点：进入副本后由门候选动态铆钉，小于=左、大于=右</summary>
+    private float? _deepMidX;
     private bool _cofferOpened;
     private DateTime _layerStart = DateTime.Now;
     private string? _lastLootName;
@@ -840,11 +842,18 @@ public class TreasureData
         return null;
     }
 
-    /// <summary>单扇门方向：优先「被选中的那扇门」X 坐标符号，回退同房间门对；深层(G10_DEEP)阈值 21，其余 10</summary>
+    /// <summary>单扇门方向：深层用进入副本时铆钉的中门 X 锚点(小于左/大于右)，其余按 X 阈值；回退同房间门对</summary>
     private string? DoorDir(ulong id)
     {
         if (_siteDoors.TryGetValue(id, out var v))
         {
+            if (_siteTask?.map_id == "G10_DEEP" && _deepMidX.HasValue)
+            {
+                var mid = _deepMidX.Value;
+                if (v.X < mid - 1.5f) return "左";
+                if (v.X > mid + 1.5f) return "右";
+                return "中";
+            }
             var threshold = _siteTask?.map_id == "G10_DEEP" ? 21f : 10f;
             var d = DoorDirByX(v.X, threshold);
             if (d != null) return d;
@@ -892,7 +901,15 @@ public class TreasureData
     public void SiteDoorCandidate(ulong id, float x, float y, float z)
     {
         if (_siteLayer != null)
+        {
             _siteDoors[id] = new Vector3(x, y, z);
+            // 深层(G10_DEEP)：进入副本后首次集齐 3 扇门时，用中位 X 铆钉为中门锚点（小于=左，大于=右）
+            if (_siteTask?.map_id == "G10_DEEP" && _deepMidX == null && _siteDoors.Count >= 3)
+            {
+                var xs = _siteDoors.Values.Select(v => v.X).OrderBy(x => x).ToList();
+                _deepMidX = xs[xs.Count / 2];
+            }
+        }
     }
 
     /// <summary>门状态签名变化检测（Plugin 轮询调用）：返回是否翻转</summary>
@@ -963,6 +980,7 @@ public class TreasureData
         _siteWaiting = false;
         _siteGlow = null;
         _flipTime = DateTime.MinValue;
+        _deepMidX = null; // 深层中门锚点：进入副本时重置，随门候选动态铆钉
     }
 
     /// <summary>层→开放API地图注册表</summary>

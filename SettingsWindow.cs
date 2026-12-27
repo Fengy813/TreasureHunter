@@ -158,6 +158,12 @@ public class SettingsWindow : Window, IDisposable
                 DrawMessageSettings();
                 ImGui.EndTabItem();
             }
+            if (ImGui.BeginTabItem("查询"))
+            {
+                ImGui.Spacing();
+                DrawQuerySettings();
+                ImGui.EndTabItem();
+            }
             ImGui.EndTabBar();
         }
 
@@ -601,6 +607,35 @@ public class SettingsWindow : Window, IDisposable
         ImGui.TextColored(SubText, "买图/传送消耗按实际记录计入（总览页支出记录）");
     }
 
+    private void DrawQuerySettings()
+    {
+        ImGui.TextColored(TextColor, "挖宝查询输出项");
+        ImGui.TextColored(SubText, "勾选需要在小队/默语报表中输出的项目");
+        ImGui.Spacing();
+
+        bool v;
+        v = _config.ReportIncludeStats;
+        if (ImGui.Checkbox("基础统计（图数/绿图/洞数/底数）", ref v)) _config.ReportIncludeStats = v;
+
+        v = _config.ReportIncludeLayers;
+        if (ImGui.Checkbox("层数（每张图最终层数连写）", ref v)) _config.ReportIncludeLayers = v;
+
+        v = _config.ReportIncludeTemple;
+        if (ImGui.Checkbox("神殿层数", ref v)) _config.ReportIncludeTemple = v;
+
+        v = _config.ReportIncludeCanal;
+        if (ImGui.Checkbox("运河/选门路线", ref v)) _config.ReportIncludeCanal = v;
+
+        v = _config.ReportIncludeLoot;
+        if (ImGui.Checkbox("掉落内容", ref v)) _config.ReportIncludeLoot = v;
+
+        v = _config.ReportIncludeProfit;
+        if (ImGui.Checkbox("金币与盈亏", ref v)) _config.ReportIncludeProfit = v;
+
+        v = _config.ReportOnlySpecial;
+        if (ImGui.Checkbox("掉落只输出特殊掉落物", ref v)) _config.ReportOnlySpecial = v;
+    }
+
     private void DrawModuleToggles()
     {
         ImGui.TextColored(TextColor, "功能模块");
@@ -617,23 +652,6 @@ public class SettingsWindow : Window, IDisposable
 
         bool ps = _config.PersistSession;
         if (ImGui.Checkbox("掉线保护（本地会话存档，重启/掉线不丢数据）", ref ps)) _config.PersistSession = ps;
-
-        ImGui.Spacing();
-        ImGui.Separator();
-        ImGui.Spacing();
-        ImGui.TextColored(TextColor, "报表包含项（统计类）");
-
-        v = _config.ReportIncludeTemple;
-        if (ImGui.Checkbox("包含神殿层数", ref v)) _config.ReportIncludeTemple = v;
-
-        v = _config.ReportIncludeCanal;
-        if (ImGui.Checkbox("包含运河/选门路线", ref v)) _config.ReportIncludeCanal = v;
-
-        v = _config.ReportIncludeExtra;
-        if (ImGui.Checkbox("包含额外怪(洋葱/宝团/大象)", ref v)) _config.ReportIncludeExtra = v;
-
-        v = _config.ReportOnlySpecial;
-        if (ImGui.Checkbox("报表只输出特殊掉落物", ref v)) _config.ReportOnlySpecial = v;
 
         ImGui.Spacing();
         ImGui.Separator();

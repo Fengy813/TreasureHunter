@@ -412,43 +412,6 @@ public class SiteApi
         return list.OrderByDescending(d => d.Wilson).ThenByDescending(d => d.Total).ToList();
     }
 
-    /// <summary>转盘召唤统计（供实时预测下一层召唤类型）</summary>
-    public record PlateStat(string Summon, int Count, double Rate);
-
-    /// <summary>转盘召唤预测：解析 recommend.php 的 maps.<map_id>.plate.<layer> 各召唤类型历史分布</summary>
-    public List<PlateStat> GetPlateStats(string mapId, int layer)
-    {
-        var empty = new List<PlateStat>();
-        var maps = Recommend?["maps"] as JObject;
-        var m = maps?[mapId] as JObject;
-        var plate = m?["plate"] as JObject;
-        if (plate == null) return empty;
-
-        // 定位层数据：优先精确层号，回退 overall
-        var ly = plate[layer.ToString()] as JObject ?? plate["overall"] as JObject;
-        if (ly == null) return empty;
-
-        long total = 0;
-        var rows = new List<(string name, int count)>();
-        foreach (var p in ly.Properties())
-        {
-            if (p.Name is "overall" or "combos" or "overall_doors") continue;
-            int count = 0;
-            if (p.Value is JObject jo)
-                count = (int?)jo["n"] ?? (int?)jo["count"] ?? (int?)jo["total"] ?? 0;
-            else if (p.Value.Type == JTokenType.Integer)
-                count = (int)p.Value;
-            if (count <= 0) continue;
-            rows.Add((p.Name, count));
-            total += count;
-        }
-
-        var list = new List<PlateStat>();
-        foreach (var (name, count) in rows)
-            list.Add(new PlateStat(name, count, total > 0 ? (double)count / total : 0));
-        return list.OrderByDescending(x => x.Count).ToList();
-    }
-
     private static double Wilson(int s, int n)
     {
         if (n == 0) return 0;

@@ -59,22 +59,23 @@ public static class ReportBuilder
 
     public static List<string> Build(TreasureData d, Configuration cfg)
     {
-        var lines = new List<string>
-        {
-            $"图数：{d.MapNum}　绿图：{d.GreenMapNum}　洞数：{d.PortalNum}　底数：{d.BottomNum}"
-        };
+        var lines = new List<string>();
+
+        // 基础统计
+        if (cfg.ReportIncludeStats)
+            lines.Add($"图数：{d.MapNum}　绿图：{d.GreenMapNum}　洞数：{d.PortalNum}　底数：{d.BottomNum}");
 
         // 每张图最终层数连写（纯阿拉伯数字，第一位对应第一张图最终层数）
-        if (d.LayerRuns.Count > 0)
+        if (cfg.ReportIncludeLayers && d.LayerRuns.Count > 0)
             lines.Add($"层数：{string.Concat(d.LayerRuns)}");
 
-        // 神殿（6.5）
+        // 神殿
         if (cfg.ReportIncludeTemple && d.TempleNum > 0)
         {
             lines.Add($"神殿：{d.TempleNum}　下/小梦：{d.Floor("下/小梦")}　中/中梦：{d.Floor("中/中梦")}　上/大梦：{d.Floor("上/大梦")}　变动：{d.Floor("变动")}　特/奇梦：{d.Floor("特/奇梦")}");
         }
 
-        // 运河/选门（6.6）
+        // 运河/选门
         if (cfg.ReportIncludeCanal)
         {
             foreach (var key in new[] { "G8", "G10", "G12", "G14", "G17" })
@@ -102,29 +103,28 @@ public static class ReportBuilder
             }
         }
 
-        // 额外（6.8）
-        if (cfg.ReportIncludeExtra &&
-            (d.OnionSuccess + d.OnionFail + d.TuanSuccess + d.TuanFail + d.ElephantSuccess + d.ElephantFail) > 0)
-        {
-            lines.Add($"额外：洋葱 {d.OnionSuccess}/{d.OnionFail}　宝团 {d.TuanSuccess}/{d.TuanFail}　大象 {d.ElephantSuccess}/{d.ElephantFail}");
-        }
-
         // 掉落内容
-        bool anyDrop = false;
-        var global = ItemLine(Filter(cfg, d.Items));
-        if (global.Length > 0) { lines.Add($"本次掉落内容：{global}"); anyDrop = true; }
-        foreach (var key in new[] { "G8", "G10", "G12", "G14", "G15", "G17", "G18", "绿图" })
+        if (cfg.ReportIncludeLoot)
         {
-            if (!d.Tiers.TryGetValue(key, out var t)) continue;
-            var line = ItemLine(Filter(cfg, t.Items));
-            if (line.Length > 0) { lines.Add($"本次{TreasureData.TierMapName(key)}掉落内容：{line}"); anyDrop = true; }
+            bool anyDrop = false;
+            var global = ItemLine(Filter(cfg, d.Items));
+            if (global.Length > 0) { lines.Add($"本次掉落内容：{global}"); anyDrop = true; }
+            foreach (var key in new[] { "G8", "G10", "G12", "G14", "G15", "G17", "G18", "绿图" })
+            {
+                if (!d.Tiers.TryGetValue(key, out var t)) continue;
+                var line = ItemLine(Filter(cfg, t.Items));
+                if (line.Length > 0) { lines.Add($"本次{TreasureData.TierMapName(key)}掉落内容：{line}"); anyDrop = true; }
+            }
+            if (!anyDrop) lines.Add("暂无值钱掉落记录");
         }
-        if (!anyDrop) lines.Add("暂无值钱掉落记录");
 
         // 金币与盈亏（不暴露工资/传送费/买图明细）
-        lines.Add($"系统金：{d.Gil:N0} G");
-        double rev = d.CalculateRevenue(cfg), cost = d.CalculateCost(cfg), profit = rev - cost;
-        lines.Add($"收入：{rev:N0} G　成本：{cost:N0} G　盈亏：{(profit >= 0 ? "+" : "")}{profit:N0} G");
+        if (cfg.ReportIncludeProfit)
+        {
+            lines.Add($"系统金：{d.Gil:N0} G");
+            double rev = d.CalculateRevenue(cfg), cost = d.CalculateCost(cfg), profit = rev - cost;
+            lines.Add($"收入：{rev:N0} G　成本：{cost:N0} G　盈亏：{(profit >= 0 ? "+" : "")}{profit:N0} G");
+        }
 
         return lines;
     }

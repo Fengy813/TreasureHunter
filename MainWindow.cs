@@ -715,16 +715,6 @@ public class MainWindow : Window, IDisposable
             }
             if (!any) ImGui.TextColored(SubText, "暂无下底记录");
         });
-
-        DrawCard("额外怪 (成功/失败)", () =>
-        {
-            Pill("洋葱", $"{_data.OnionSuccess}/{_data.OnionFail}", Mint);
-            ImGui.SameLine();
-            Pill("宝团", $"{_data.TuanSuccess}/{_data.TuanFail}", Sky);
-            ImGui.SameLine();
-            Pill("大象", $"{_data.ElephantSuccess}/{_data.ElephantFail}", Butter);
-            ImGui.NewLine();
-        });
     }
     #endregion
 
@@ -824,41 +814,6 @@ public class MainWindow : Window, IDisposable
                     ImGui.TableNextColumn(); ImGui.Text($"{s.Rate * 100:F1}%");
                     ImGui.TableNextColumn(); ImGui.Text(s.Total.ToString());
                     ImGui.TableNextColumn(); ImGui.Text($"{s.Wilson * 100:F1}%");
-                }
-                ImGui.EndTable();
-            }
-        });
-        ImGui.Spacing();
-
-        DrawCard("转盘召唤预测（实时）", () =>
-        {
-            var mapId = _data.SiteMapId;
-            if (!_data.SiteModePlate || string.IsNullOrEmpty(mapId))
-            {
-                ImGui.TextWrapped("进入神殿（盘子）后按当前层对照全站样本预测转盘召唤类型");
-                return;
-            }
-            var cur = _data.SiteVisibleLayers.LastOrDefault();
-            var stats = _plugin.Api.GetPlateStats(mapId, cur?.layer_num ?? 1);
-            if (stats.Count == 0)
-            {
-                ImGui.TextWrapped("暂无该层转盘样本（先同步预测数据）");
-                return;
-            }
-            var best = stats[0];
-            ImGui.TextWrapped($"预测召唤: {best.Summon}　概率 {best.Rate * 100:F1}%　样本 {best.Count}");
-            if (ImGui.BeginTable("PlateAdvice", 3, ImGuiTableFlags.Borders | ImGuiTableFlags.RowBg | ImGuiTableFlags.SizingFixedFit))
-            {
-                ImGui.TableSetupColumn("召唤类型");
-                ImGui.TableSetupColumn("概率");
-                ImGui.TableSetupColumn("样本");
-                ImGui.TableHeadersRow();
-                foreach (var s in stats)
-                {
-                    ImGui.TableNextRow();
-                    ImGui.TableNextColumn(); ImGui.TextWrapped(s.Summon);
-                    ImGui.TableNextColumn(); ImGui.Text($"{s.Rate * 100:F1}%");
-                    ImGui.TableNextColumn(); ImGui.Text(s.Count.ToString());
                 }
                 ImGui.EndTable();
             }

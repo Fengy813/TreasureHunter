@@ -108,10 +108,17 @@ public class Configuration
     public string DutyEndText { get; set; } = "完成地图数: {maps}　绿图: {green}　洞: {portals}　底: {bottoms}<1><2><3>";
     #endregion
 
-    #region 报表包含项（统计类）
+    #region 报表包含项（挖宝查询输出开关）
+    /// <summary>基础统计（图数/绿图/洞数/底数）</summary>
+    public bool ReportIncludeStats { get; set; } = true;
+    /// <summary>层数（每张图最终层数连写）</summary>
+    public bool ReportIncludeLayers { get; set; } = true;
     public bool ReportIncludeTemple { get; set; } = true;
     public bool ReportIncludeCanal { get; set; } = true;
-    public bool ReportIncludeExtra { get; set; } = true;
+    /// <summary>掉落内容</summary>
+    public bool ReportIncludeLoot { get; set; } = true;
+    /// <summary>金币与盈亏</summary>
+    public bool ReportIncludeProfit { get; set; } = true;
     /// <summary>报表只输出特殊掉落物（物品模块配置的）</summary>
     public bool ReportOnlySpecial { get; set; } = false;
     #endregion
