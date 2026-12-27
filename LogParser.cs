@@ -68,7 +68,9 @@ public class LogParser : IDisposable
     private static readonly Regex RollItemRx = new(@"(?:对[「“](?<i1>.+?)[」”](?:进行|开始)掷骰)|(?:掷骰(?:开始)?[：:]\s*(?<i2>.+))", RegexOptions.Compiled);
     private static readonly Regex GreedRx = new(@"强欲陷阱发动了", RegexOptions.Compiled);
     private static readonly Regex GreedBoomRx = new(@"强欲陷阱.*爆炸|陷阱爆炸了", RegexOptions.Compiled);
+    private static readonly Regex TrapForceRx = new(@"陷阱发动.*被强制传送出宝物库", RegexOptions.Compiled);
     private static readonly Regex CofferRx = new(@"开启了宝箱|宝箱被打开了", RegexOptions.Compiled);
+    private static readonly Regex LayerCountdownRx = new(@"距离?第(?<ord>[一二三四五六七八九十\d]+)闸区(?:被)?封锁还有", RegexOptions.Compiled);
     private static readonly Regex SiteGlowRx = new(@"(左侧|右侧|中间)的门发光了", RegexOptions.Compiled);
     // 掉落内核
     private static readonly Regex ItemLoot = new(@"^(?<name>[^:]*?)获得了“(?<item>.+?)”×?(?<count>\d{1,4})?。$", RegexOptions.Compiled);
@@ -171,10 +173,11 @@ public class LogParser : IDisposable
 
         bool isEcho = message.LogKind == XivChatType.Echo;
         bool isParty = message.LogKind == XivChatType.Party;
-        ProcessMessage(text.Trim(), isEcho, isParty);
+        bool isHud = message.LogKind == XivChatType.SystemMessage || message.LogKind == XivChatType.Progress;
+        ProcessMessage(text.Trim(), isEcho, isParty, isHud);
     }
 
-    public void ProcessMessage(string text, bool isEcho, bool isParty)
+    public void ProcessMessage(string text, bool isEcho, bool isParty, bool isHud = false)
     {
         // ---- 默语手动命令 (0038) ----
         if (isEcho)
@@ -319,6 +322,19 @@ public class LogParser : IDisposable
             return;
         }
 
+        // ---- 层数倒计时提示（任务情报/默语两种来源互相验证）----
+        var lc = LayerCountdownRx.Match(text);
+        if (lc.Success)
+        {
+            if (RecentDup(text)) return;
+            if (int.TryParse(TreasureData.NormalizeRouteDigits(lc.Groups["ord"].Value), out var ord))
+            {
+                if (isEcho) _data.SiteLayerHint(ord, "echo");        // 默语频道来源
+                else if (isHud) _data.SiteLayerHint(ord, "hud");     // 任务情报/系统提示来源
+            }
+            return;
+        }
+
         // ---- 选门位置记录1 ----
         var dp = DoorPos.Match(text);
         if (dp.Success)
@@ -437,6 +453,11 @@ public class LogParser : IDisposable
         if (GreedBoomRx.IsMatch(text))
         {
             _data.SiteGreedResult(false);
+            return;
+        }
+        if (TrapForceRx.IsMatch(text))
+        {
+            _data.SiteTrapForced();
             return;
         }
         if (CofferRx.IsMatch(text))

@@ -64,6 +64,7 @@ public sealed class Plugin : IDalamudPlugin
     private DateTime _lastHoverAt = DateTime.MinValue;
     private readonly Dictionary<uint, string> _itemNameCache = new();
     private DateTime _lastDoorAdviceAt = DateTime.MinValue;
+    private string? _lastExpectedKey;
 
     // 贴图（嵌入资源）
     private readonly ISharedImmediateTexture _ballTexture;
@@ -451,7 +452,9 @@ public sealed class Plugin : IDalamudPlugin
             _lastWlMap = _data.SiteMapId;
             _data.MergeSpecialWhitelist(_api.GetAllowedSpecials(_lastWlMap));
             FullSnapshotMonsters(); // 新副本：全量收录在场系统怪，差集不再漏存量怪
+            _lastExpectedKey = null; // 新地图：重置每层应有怪物同步标记
         }
+        SyncLayerExpected(); // 每层应有怪物同步（每层一次，不受节流影响）
         if ((DateTime.Now - _lastRec).TotalMilliseconds < 200) return;
         _lastRec = DateTime.Now;
 
@@ -769,6 +772,22 @@ public sealed class Plugin : IDalamudPlugin
         var ranked = string.Join("　", stats.Take(3).Select(s => $"{s.Door}门{s.Rate * 100:F1}%"));
         SendForecast($"[挖宝会计] 选门建议 第{cur.layer_num}层{(combo.Length > 0 ? $" {combo}" : "")}: {ranked}　样本{top.Total}　置信下界{top.Wilson * 100:F1}%");
         _lastDoorAdviceAt = now;
+    }
+
+    /// <summary>每层应有怪物同步：按地图+层号查网站观测站，写入本次副本记录（每层一次，不受预测显示开关影响）</summary>
+    private void SyncLayerExpected()
+    {
+        if (_api.Recommend == null) return;
+        var mapId = _data.SiteMapId;
+        if (string.IsNullOrEmpty(mapId)) return;
+        var cur = _data.SiteVisibleLayers.LastOrDefault();
+        if (cur == null) return;
+        var key = mapId + "|" + cur.layer_num;
+        if (key == _lastExpectedKey) return;
+        var expected = _api.GetLayerMonsters(mapId, cur.layer_num);
+        if (expected.Count == 0) return;
+        _data.SetLayerExpectedMonsters(expected);
+        _lastExpectedKey = key;
     }
 
     #region 会话存档（掉线保护）

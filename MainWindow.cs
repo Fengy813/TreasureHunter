@@ -655,11 +655,12 @@ public class MainWindow : Window, IDisposable
         {
             var layers = _data.SiteVisibleLayers;
             if (layers.Count == 0) { ImGui.TextColored(SubText, "进入任意登记宝物库(10张含神殿/盘子)后自动记录；出本保留最近一趟"); return; }
-            if (ImGui.BeginTable("RunLayers", 8, ImGuiTableFlags.Borders | ImGuiTableFlags.RowBg | ImGuiTableFlags.SizingFixedFit))
+            if (ImGui.BeginTable("RunLayers", 9, ImGuiTableFlags.Borders | ImGuiTableFlags.RowBg | ImGuiTableFlags.SizingFixedFit))
             {
                 ImGui.TableSetupColumn("层");
                 ImGui.TableSetupColumn("怪物");
                 ImGui.TableSetupColumn("特殊怪");
+                ImGui.TableSetupColumn("应有怪物");
                 ImGui.TableSetupColumn("战利品");
                 ImGui.TableSetupColumn("选门");
                 ImGui.TableSetupColumn("结果");
@@ -670,8 +671,9 @@ public class MainWindow : Window, IDisposable
                 {
                     ImGui.TableNextRow();
                     ImGui.TableNextColumn(); ImGui.Text(ly.layer_num.ToString());
-                    ImGui.TableNextColumn(); ImGui.TextWrapped(ly.monster ?? "-");
+                    ImGui.TableNextColumn(); ImGui.TextWrapped(string.Join(",", ly.monsters));
                     ImGui.TableNextColumn(); ImGui.TextWrapped(string.Join(",", ly.special_monsters.Select(o => o is Dictionary<string, object> d ? $"{d["name"]}x{d["count"]}" : "")));
+                    ImGui.TableNextColumn(); ImGui.TextWrapped(string.Join(",", ly.expected_monsters));
                     ImGui.TableNextColumn(); ImGui.TextWrapped(string.Join(",", ly.items));
                     ImGui.TableNextColumn(); ImGui.Text(ly.chosen_door ?? "-");
                     ImGui.TableNextColumn(); ImGui.Text(ly.success switch

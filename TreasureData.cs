@@ -580,6 +580,8 @@ public class TreasureData
         public List<string> cross_warnings = new();
         public List<string> dir_sources = new();
         public List<string> result_sources = new();
+        /// <summary>本层特有怪物种类（网站观测站每层应有怪物，含特殊怪，用于对照采集完整性）</summary>
+        public List<string> expected_monsters = new();
     }
 
     [Serializable]
@@ -620,6 +622,8 @@ public class TreasureData
     private readonly HashSet<string> _dirSources = new();
     private readonly HashSet<string> _resSources = new();
     private int _chatOrdinal;
+    private int _echoOrdinal;
+    private int _hudOrdinal;
     private bool _cofferOpened;
     private DateTime _layerStart = DateTime.Now;
     private string? _lastLootName;
@@ -685,8 +689,25 @@ public class TreasureData
 
     public void NoteDir(string src) { if (!_dirSources.Contains(src)) _dirSources.Add(src); }
     public void NoteRes(string src) { if (!_resSources.Contains(src)) _resSources.Add(src); }
-    public void SiteCoffer() => _cofferOpened = true;
+    public void SiteCoffer()
+    {
+        _cofferOpened = true;
+        // 宝箱打开 = 开门成功佐证：结果未决时固定为成功（对照：陷阱强制传送固定为失败）
+        if (_siteLayer != null && _siteLayer.success == DoorResult.Pending && _siteLayer.chosen_door != null)
+        {
+            _siteLayer.success = DoorResult.Success;
+            NoteRes("coffer");
+        }
+    }
     public void SiteChatOrdinal(int n) => _chatOrdinal = n;
+
+    /// <summary>层数提示（两种来源互相验证）：echo=默语频道，hud=任务情报/系统提示</summary>
+    public void SiteLayerHint(int ordinal, string source)
+    {
+        if (source == "echo") _echoOrdinal = ordinal;
+        else if (source == "hud") _hudOrdinal = ordinal;
+        _chatOrdinal = ordinal; // 兼容旧单源逻辑
+    }
 
     /// <summary>开门聊天=交叉校验/兜底：状态机已结算则忽略；冲突→unknown</summary>
     public void SiteDoorOpened(float px, float py, float pz)
@@ -775,6 +796,19 @@ public class TreasureData
         }
     }
 
+    /// <summary>开门失败：陷阱发动被强制传送出宝物库 → 本层结果固定为失败（不再进入下一层）</summary>
+    public void SiteTrapForced()
+    {
+        if (_siteTask == null || _siteLayer == null) return;
+        _siteLayer.success = DoorResult.Fail;
+        if (_siteLayer.chosen_door == null && _chosenEntity != 0)
+            _siteLayer.chosen_door = DoorDir(_chosenEntity);
+        NoteRes("trap-force");
+        ResolvePending(false);
+        _siteWaiting = false;
+        _siteGlow = null;
+    }
+
     /// <summary>结算换层（统一重置门状态机）</summary>
     private void AdvanceLayer(bool ok, string? dir = null)
     {
@@ -795,25 +829,26 @@ public class TreasureData
         _trapCount = 0;
         _flipTime = DateTime.MinValue;
         _lastAdvanceTime = DateTime.Now;
-        _dirSources.Clear(); _resSources.Clear(); _chatOrdinal = 0; _cofferOpened = false;
+        _dirSources.Clear(); _resSources.Clear(); _chatOrdinal = 0; _echoOrdinal = 0; _hudOrdinal = 0; _cofferOpened = false;
         _layerStart = DateTime.Now;
     }
 
     /// <summary>门方向：按该扇门 X 坐标符号直判（X&lt;-10 左；-10..10 中；&gt;10 右）</summary>
-    private static string? DoorDirByX(float x)
+    private static string? DoorDirByX(float x, float threshold)
     {
-        if (x < -10f) return "左";
-        if (x > 10f) return "右";
-        if (x >= -10f && x <= 10f) return "中";
+        if (x < -threshold) return "左";
+        if (x > threshold) return "右";
+        if (x >= -threshold && x <= threshold) return "中";
         return null;
     }
 
-    /// <summary>单扇门方向：优先「被选中的那扇门」X 坐标符号，回退同房间门对</summary>
+    /// <summary>单扇门方向：优先「被选中的那扇门」X 坐标符号，回退同房间门对；深层(G10_DEEP)阈值 21，其余 10</summary>
     private string? DoorDir(ulong id)
     {
         if (_siteDoors.TryGetValue(id, out var v))
         {
-            var d = DoorDirByX(v.X);
+            var threshold = _siteTask?.map_id == "G10_DEEP" ? 21f : 10f;
+            var d = DoorDirByX(v.X, threshold);
             if (d != null) return d;
         }
         return RoomPairDir(id);
@@ -964,7 +999,7 @@ public class TreasureData
         _failedEntity = 0;
         _trapCount = 0;
         _flipTime = DateTime.MinValue;
-        _dirSources.Clear(); _resSources.Clear(); _chatOrdinal = 0; _cofferOpened = false;
+        _dirSources.Clear(); _resSources.Clear(); _chatOrdinal = 0; _echoOrdinal = 0; _hudOrdinal = 0; _cofferOpened = false;
         _layerStart = DateTime.Now;
     }
 
@@ -1068,6 +1103,13 @@ public class TreasureData
         if (_siteLayer != null) _siteLayer.plate_summon = summon;
     }
 
+    /// <summary>写入当前层应有怪物清单（网站观测站每层特有怪物，含特殊怪）</summary>
+    public void SetLayerExpectedMonsters(IEnumerable<string> monsters)
+    {
+        if (_siteLayer == null) return;
+        _siteLayer.expected_monsters = monsters.Where(m => !string.IsNullOrEmpty(m)).Distinct().OrderBy(m => m).ToList();
+    }
+
     /// <summary>记录当前层开门结果网络包预测（优先于状态机判定）</summary>
     public void SiteSetGateForecast(bool success)
     {
@@ -1092,8 +1134,11 @@ public class TreasureData
             if ((_siteLayer.success == DoorResult.Success || _siteLayer.success == DoorResult.Fail)
                 && _resSources.Count < 2)
                 warnings.Add("结果单源（已按主采信记录）");
-            if (_chatOrdinal != 0 && _chatOrdinal != _siteLayer.layer_num)
-                warnings.Add($"层号不符(聊天{_chatOrdinal})");
+            if (_hudOrdinal != 0 && _echoOrdinal != 0 && _hudOrdinal != _echoOrdinal)
+                warnings.Add($"层号两源冲突(情报{_hudOrdinal}/默语{_echoOrdinal})");
+            var hint = _hudOrdinal != 0 ? _hudOrdinal : (_echoOrdinal != 0 ? _echoOrdinal : _chatOrdinal);
+            if (hint != 0 && hint != _siteLayer.layer_num)
+                warnings.Add($"层号不符(提示{hint})");
             if (_siteLayer.items.Count > 0 && !_cofferOpened)
                 warnings.Add("物品无宝箱事件佐证（仍记录）");
             if ((DateTime.Now - _layerStart).TotalSeconds < 3)
