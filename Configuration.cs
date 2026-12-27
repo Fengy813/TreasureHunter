@@ -52,7 +52,7 @@ public class Configuration
     public bool DiceSendParty { get; set; } = true;
 
     /// <summary>骰子小队语句模板（{choices}=选项数 {result}=结果）</summary>
-    public string DicePartyText { get; set; } = "选门骰子({choices}选1): {result}";
+    public string DicePartyText { get; set; } = "选门骰子({choices}选1): {result}<1><2><3>";
 
     /// <summary>内置副本记录收集（对象表+聊天，脱离ACT）</summary>
     public bool SiteAutoRecord { get; set; } = true;
@@ -91,7 +91,7 @@ public class Configuration
     public bool CofferAutoParty { get; set; } = false;
 
     /// <summary>宝箱小队语句模板（{advice}=本站选门建议 {items}=本层战利品）</summary>
-    public string CofferPartyText { get; set; } = "{advice}";
+    public string CofferPartyText { get; set; } = "{advice}<1><2><3>";
 
     /// <summary>全面交叉验证（上传开关前置条件）</summary>
     public bool CrossValidateFull { get; set; } = false;
@@ -102,13 +102,13 @@ public class Configuration
 
     #region 提醒自定义（语句+频道：0默语 1小队）
     public int RollChannel { get; set; } = 0;
-    public string RollText { get; set; } = "roll一下点/捡皮袋/宝箱!";
+    public string RollText { get; set; } = "roll一下点/捡皮袋/宝箱!<1><2><3>";
 
     public int DoorGlowChannel { get; set; } = 0;
-    public string DoorGlowText { get; set; } = "{door}{door}{door}！！";
+    public string DoorGlowText { get; set; } = "{door}{door}{door}！！<1><2><3>";
 
     public int DutyEndChannel { get; set; } = 0;
-    public string DutyEndText { get; set; } = "完成地图数: {maps}　绿图: {green}　洞: {portals}　底: {bottoms}";
+    public string DutyEndText { get; set; } = "完成地图数: {maps}　绿图: {green}　洞: {portals}　底: {bottoms}<1><2><3>";
     #endregion
 
     #region 报表包含项（统计类）

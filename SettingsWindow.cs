@@ -228,16 +228,13 @@ public class SettingsWindow : Window, IDisposable
             _fileDialog.OpenFileDialog("选择头像图片", "图片{.png,.jpg,.jpeg,.webp}", (ok, path) =>
             {
                 if (ok && !string.IsNullOrEmpty(path))
-                {
-                    _avatarInput = path;
-                    _config.AvatarPath = path;
-                }
+                    PersistAvatar(path);
             });
         }
         ImGui.SameLine();
         if (ImGui.Button("应用", new Vector2(60 * U, 24 * U)))
         {
-            if (File.Exists(_avatarInput)) _config.AvatarPath = _avatarInput;
+            if (File.Exists(_avatarInput)) PersistAvatar(_avatarInput);
         }
         ImGui.SameLine();
         if (ImGui.Button("恢复默认", new Vector2(80 * U, 24 * U)))
@@ -297,6 +294,32 @@ public class SettingsWindow : Window, IDisposable
         ImGui.TextColored(GoodGreen, "盈利色");
         ImGui.TextColored(BadRed, "亏损色");
         ImGui.TextColored(Sky, "信息色");
+    }
+
+    /// <summary>头像持久化：复制到插件配置目录（跨版本保留），AvatarPath 存持久路径；复制失败回退源路径</summary>
+    private void PersistAvatar(string sourcePath)
+    {
+        if (string.IsNullOrEmpty(sourcePath) || !File.Exists(sourcePath)) return;
+        try
+        {
+            var dir = _plugin.ConfigDirectory;
+            Directory.CreateDirectory(dir);
+            var ext = Path.GetExtension(sourcePath).ToLowerInvariant();
+            if (ext is not (".png" or ".jpg" or ".jpeg" or ".webp")) ext = ".png";
+            var dest = Path.Combine(dir, "avatar" + ext);
+            var fullSrc = Path.GetFullPath(sourcePath);
+            var fullDst = Path.GetFullPath(dest);
+            if (!string.Equals(fullSrc, fullDst, StringComparison.OrdinalIgnoreCase))
+                File.Copy(sourcePath, dest, true);
+            _avatarInput = dest;
+            _config.AvatarPath = dest;
+        }
+        catch
+        {
+            // 复制失败回退源路径，至少本次可用
+            _avatarInput = sourcePath;
+            _config.AvatarPath = sourcePath;
+        }
     }
 
     private static readonly string[] TierKeys = { "G8", "G10", "G12", "G14", "G15", "G17", "G18", "绿图", "未分组" };

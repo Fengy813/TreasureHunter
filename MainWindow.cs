@@ -848,8 +848,8 @@ public class MainWindow : Window, IDisposable
             ImGui.TextColored(BadRed, "规范校验: " + string.Join("；", _plugin.Api.LastValidation));
         else
             ImGui.TextColored(GoodGreen, "规范校验: 通过（schema2/注册表/字段/限额）");
-        ImGui.TextColored(SubText, $"怪物感知: {_plugin.MonsterDetector.Status}　②Hook: {_plugin.MonsterDetector.HookStatus}");
-        ImGui.TextColored(SubText, "②函数Hook为主采信；①物体表/③网络包差异仅提醒，不再因单源/无宝箱佐证而丢层");
+        ImGui.TextColored(SubText, $"怪物感知: {_plugin.MonsterDetector.Status}　Hook: {_plugin.MonsterDetector.HookStatus}");
+        ImGui.TextColored(SubText, "怪物采集以物体表差集为准（无需Hook、版本升级稳定）；Hook为可选增强，未标定时不影响采集");
         ImGui.TextColored(SubText, "监控=聊天日志(层边界/钥匙/开门/战利品/强欲/宝箱)+对象表(门候选)；层归属以开门日志为准");
         ImGui.Spacing();
         if (UiUtil.Button("连接测试", U)) _ = _plugin.Api.TestConnectAsync();

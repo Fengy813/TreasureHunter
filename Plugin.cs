@@ -230,6 +230,14 @@ public sealed class Plugin : IDalamudPlugin
                     config.Version = 2;
                 }
                 if (config.Theme > 2) config.Theme = 0; // 旧主题迁移到主题1
+                // 小队提示默认文本追加音效 <1><2><3>：仅当仍为旧默认值（用户未自定义）时更新
+                var freshText = new Configuration();
+                if (config.RollText == "roll一下点/捡皮袋/宝箱!") config.RollText = freshText.RollText;
+                if (config.DoorGlowText == "{door}{door}{door}！！") config.DoorGlowText = freshText.DoorGlowText;
+                if (config.DutyEndText == "完成地图数: {maps}　绿图: {green}　洞: {portals}　底: {bottoms}")
+                    config.DutyEndText = freshText.DutyEndText;
+                if (config.DicePartyText == "选门骰子({choices}选1): {result}") config.DicePartyText = freshText.DicePartyText;
+                if (config.CofferPartyText == "{advice}") config.CofferPartyText = freshText.CofferPartyText;
                 config.SiteUploadEnabled = false; // 测试期硬锁上传
                 return config;
             }
@@ -435,7 +443,7 @@ public sealed class Plugin : IDalamudPlugin
         if ((DateTime.Now - _lastRec).TotalMilliseconds < 200) return;
         _lastRec = DateTime.Now;
 
-        // ── 三通道怪物感知：②主采信，①/③差异仅提醒 ──
+        // ── 怪物感知：物体表差集为可靠主采信；Hook/网络包为可选增强，差异仅提醒 ──
         _monsterDetector.Tick();
         foreach (var w in _monsterDetector.DrainWarnings())
         {
@@ -802,6 +810,9 @@ public sealed class Plugin : IDalamudPlugin
     public void RefreshBridge() => _bridge.ProbeIpc();
 
     #region 成果导出
+
+    /// <summary>插件配置目录（跨版本保留，用于头像等持久文件）</summary>
+    public string ConfigDirectory => _pluginInterface.ConfigDirectory.FullName;
 
     private string ExportDir
     {

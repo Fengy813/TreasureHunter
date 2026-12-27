@@ -59,7 +59,7 @@ public class MonsterDetector : IDisposable
 
     // ── 统计 ────────────────────────────────────────────────────────
     public string Status { get; private set; } = "未启用";
-    public string HookStatus { get; private set; } = "未挂载";
+    public string HookStatus { get; private set; } = "未标定";
     public bool HookActive => _hookEnabled && _addCombatantHook != null;
     public long DetectionsChannel1 { get; private set; }
     public long DetectionsChannel2 { get; private set; }
@@ -192,8 +192,8 @@ public class MonsterDetector : IDisposable
             var addr = _sigScanner.ScanText(AddCombatantSignature);
             if (addr == IntPtr.Zero)
             {
-                HookStatus = "签名未命中（特征值需更新），①物体表兜底";
-                _log.Warning("MonsterDetector: AddCombatant 签名未命中，回退通道①");
+                HookStatus = "当前版本未标定（无有效签名），采集由物体表承担";
+                _log.Info("MonsterDetector: AddCombatant 签名未标定，怪物采集由物体表差集承担（无影响）");
                 return;
             }
 
@@ -207,8 +207,8 @@ public class MonsterDetector : IDisposable
         {
             _addCombatantHook = null;
             _hookEnabled = false;
-            HookStatus = $"挂载失败: {ex.Message}，①物体表兜底";
-            _log.Warning($"MonsterDetector: hook 挂载失败: {ex.Message}");
+            HookStatus = "当前版本未标定（Hook不可用），采集由物体表承担";
+            _log.Info($"MonsterDetector: AddCombatant hook 不可用（{ex.Message}），怪物采集由物体表差集承担");
         }
     }
 
