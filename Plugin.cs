@@ -48,6 +48,7 @@ public sealed class Plugin : IDalamudPlugin
     private readonly IPartyList _partyList;
     private readonly SiteApi _api;
     private readonly PacketObserver _observer;
+    private readonly MonsterDetector _monsterDetector;
     private DateTime _lastRec = DateTime.MinValue;
     private HashSet<ulong> _prevDoorIds = new();
     private string? _lastWlMap;
@@ -79,6 +80,8 @@ public sealed class Plugin : IDalamudPlugin
         IObjectTable objectTable,
         ITargetManager targetManager,
         IPartyList partyList,
+        IGameInteropProvider gameInteropProvider,
+        ISigScanner sigScanner,
         ITextureProvider textureProvider)
     {
         _pluginInterface = pluginInterface;
@@ -114,6 +117,11 @@ public sealed class Plugin : IDalamudPlugin
         LoadSession();
         _api = new SiteApi(_config, log, _pluginInterface.ConfigDirectory.FullName);
         _observer = new PacketObserver(_config, log, _pluginInterface.ConfigDirectory.FullName);
+        _monsterDetector = new MonsterDetector(
+            objectTable, sigScanner, log,
+            _pluginInterface.ConfigDirectory.FullName);
+        if (_config.SiteAutoRecord)
+            _monsterDetector.Enable(_config.CalibCapture);
 
         // 初始化窗口系统
         _windowSystem = new WindowSystem("TreasureHunter");
@@ -415,7 +423,7 @@ public sealed class Plugin : IDalamudPlugin
 
     public PriceService Prices => _prices;
 
-    /// <summary>内置副本记录：对象表捕获怪物/特殊怪/门候选，目标交互判定选门</summary>
+    /// <summary>内置副本记录：三通道怪物感知 + 物体表门/目标检测</summary>
     private void RecordDuty()
     {
         if (!_config.SiteAutoRecord || _data.SiteMapType == null) return;
@@ -426,6 +434,21 @@ public sealed class Plugin : IDalamudPlugin
         }
         if ((DateTime.Now - _lastRec).TotalMilliseconds < 200) return;
         _lastRec = DateTime.Now;
+
+        // ── 三通道怪物感知：Tick 消费并交付共识 ──
+        _monsterDetector.Tick();
+        var npcs = _monsterDetector.DrainConsensus();
+        foreach (var npc in npcs)
+        {
+            if (npc.Kind == (byte)Dalamud.Game.ClientState.Objects.Enums.ObjectKind.BattleNpc)
+            {
+                var name = npc.Name;
+                if (_data.IsSpecialName(name)) _data.SiteSpecial(name, npc.ObjectId);
+                else if (((uint)npc.ObjectId >> 28) == 4 && npc.OwnerId == 0)
+                    _data.SiteMonsterAny(name, npc.ObjectId);
+            }
+        }
+        // 额外的门/目标检测仍走 ObjectTable 全表遍历
         try
         {
             var curDoors = new HashSet<ulong>();
@@ -443,9 +466,7 @@ public sealed class Plugin : IDalamudPlugin
                 if (obj.ObjectKind == Dalamud.Game.ClientState.Objects.Enums.ObjectKind.BattleNpc)
                 {
                     curNpc.Add(obj.GameObjectId);
-                    if (_data.IsSpecialName(name)) _data.SiteSpecial(name, obj.GameObjectId);
-                    else if (((uint)obj.GameObjectId >> 28) == 4 && obj.OwnerId == 0)
-                        _data.SiteMonsterAny(name, obj.GameObjectId);
+                    // 怪物检测已交给 MonsterDetector 共识处理，此处仅保留门/陷阱信号
                 }
                 else if (obj.ObjectKind == Dalamud.Game.ClientState.Objects.Enums.ObjectKind.EventObj && _data.SiteDoorWaiting)
                 {
@@ -498,9 +519,16 @@ public sealed class Plugin : IDalamudPlugin
         if (t.layers.Count == 0) return;
         t.plugin_version = typeof(Plugin).Assembly.GetName().Version?.ToString() ?? "";
         t.nickname = _config.SiteContributor;
+        // 按规范取全队伍 Entity ID（0-8 位 8 位 hex，与 ACT PartyList 同源）
+        var ids = new HashSet<string>();
         var lp = _objectTable.LocalPlayer;
-        if (lp != null)
-            t.party_ids = new List<string> { ((uint)lp.GameObjectId).ToString("X8") };
+        if (lp != null) ids.Add(((uint)lp.GameObjectId).ToString("X8"));
+        for (var i = 0; i < _partyList.Length; i++)
+        {
+            var m = _partyList[i];
+            if (m != null) ids.Add(m.EntityId.ToString("X8"));
+        }
+        t.party_ids = ids.Take(8).ToList();
         _api.Enqueue(t);
     }
 
@@ -860,7 +888,12 @@ public sealed class Plugin : IDalamudPlugin
 
     public void Dispose()
     {
+        // 规范：插件卸载时结算进行中的采集任务，end_reason="plugin_unload"
+        var unloadedTask = _data.SiteEnd("plugin_unload");
+        if (unloadedTask != null) EnqueueSiteTask(unloadedTask);
+
         if (_config.PersistSession) SaveSession();
+        _monsterDetector.Dispose();
         _observer.Dispose();
         _logParser?.Dispose();
         _commandManager.RemoveHandler(CommandName);
