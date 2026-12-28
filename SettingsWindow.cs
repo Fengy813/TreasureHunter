@@ -643,6 +643,10 @@ public class SettingsWindow : Window, IDisposable
 
         bool v;
 
+        bool sync = _config.SyncAllAccounts;
+        if (ImGui.Checkbox("全账号同步相同设置（悬浮球位置/窗口/其他设置）", ref sync)) _config.SyncAllAccounts = sync;
+        ImGui.TextColored(SubText, "关闭=按账号识别码区分；开启=所有账号共用一份设置（保存后生效）");
+
         v = _config.EnableAutoDetect;
         if (ImGui.Checkbox("基础功能：自动检测日志", ref v)) _config.EnableAutoDetect = v;
 

@@ -49,7 +49,7 @@ public class Configuration
     public bool DiceSendParty { get; set; } = true;
 
     /// <summary>骰子小队语句模板（{choices}=选项数 {result}=结果）</summary>
-    public string DicePartyText { get; set; } = "选门骰子({choices}选1): {result}<1><2><3>";
+    public string DicePartyText { get; set; } = "选门骰子({choices}选1): {result}<se.6>";
 
     /// <summary>内置副本记录收集（对象表+聊天，脱离ACT）</summary>
     public bool SiteAutoRecord { get; set; } = true;
@@ -102,13 +102,13 @@ public class Configuration
 
     #region 提醒自定义（语句+频道：0默语 1小队）
     public int RollChannel { get; set; } = 1;
-    public string RollText { get; set; } = "roll一下点/捡皮袋/宝箱!<1><2><3>";
+    public string RollText { get; set; } = "roll一下点/捡皮袋/宝箱!<se.6>";
 
     public int DoorGlowChannel { get; set; } = 1;
-    public string DoorGlowText { get; set; } = "{door}{door}{door}！！<1><2><3>";
+    public string DoorGlowText { get; set; } = "{door}{door}{door}！！<se.6>";
 
     public int DutyEndChannel { get; set; } = 0;
-    public string DutyEndText { get; set; } = "完成地图数: {maps}　绿图: {green}　洞: {portals}　底: {bottoms}<1><2><3>";
+    public string DutyEndText { get; set; } = "完成地图数: {maps}　绿图: {green}　洞: {portals}　底: {bottoms}<se.6>";
     #endregion
 
     #region 报表包含项（挖宝查询输出开关）
@@ -132,6 +132,10 @@ public class Configuration
 
     /// <summary>悬浮球直径（像素）</summary>
     public int FloatBallSize { get; set; } = 84;
+
+    /// <summary>悬浮球位置（像素，最后记录位置，按账号区分）</summary>
+    public float FloatBallX { get; set; } = 400;
+    public float FloatBallY { get; set; } = 300;
     #endregion
 
     #region 发送方式（鲶鱼精邮差）
@@ -143,6 +147,9 @@ public class Configuration
     #endregion
 
     #region 界面选项
+    /// <summary>全账号同步相同设置（关闭=按账号识别码区分悬浮球位置/窗口/其他设置）</summary>
+    public bool SyncAllAccounts { get; set; } = false;
+
     /// <summary>掉落页只显示特殊掉落物（物品模块配置的）</summary>
     public bool LootOnlySpecial { get; set; } = false;
 

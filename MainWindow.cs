@@ -417,9 +417,11 @@ public class MainWindow : Window, IDisposable
         ImGui.SameLine();
         Pill("洞", _data.PortalNum.ToString(), Sky);
         ImGui.SameLine();
-        Pill("底", _data.BottomNum.ToString(), Butter);
+        Pill("门", _data.DoorNum.ToString(), Plum);
         ImGui.SameLine();
         Pill("神殿", _data.TempleNum.ToString(), Lavender);
+        ImGui.SameLine();
+        Pill("底", _data.BottomNum.ToString(), Butter);
         ImGui.Spacing();
 
         // 魔纹率进度条

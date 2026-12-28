@@ -34,6 +34,9 @@ public class TreasureData
     /// <summary>神殿数</summary>
     public int TempleNum { get; set; }
 
+    /// <summary>开门数（门图打开门进入下一区的次数）</summary>
+    public int DoorNum { get; set; }
+
     /// <summary>系统金（G，精确到个位）</summary>
     public double Gil { get; set; }
 
@@ -178,7 +181,7 @@ public class TreasureData
     /// <summary>重置（1.1挖宝重置）</summary>
     public void Reset()
     {
-        MapNum = 0; GreenMapNum = 0; PortalNum = 0; BottomNum = 0; TempleNum = 0;
+        MapNum = 0; GreenMapNum = 0; PortalNum = 0; BottomNum = 0; TempleNum = 0; DoorNum = 0;
         Gil = 0; WorkMoney = 0;
         TeleportCost = 0; MapPurchaseCost = 0;
         Tiers.Clear(); Floors.Clear(); Items.Clear();
@@ -403,6 +406,11 @@ public class TreasureData
     /// <summary>已完成的副本历史（最多 50 次，最新在前）</summary>
     public IReadOnlyList<SiteTask> SiteHistory => _siteHistory;
 
+    /// <summary>门图层数变动后是否需要扫描怪物（层数变动后置真，扫描后清除）</summary>
+    public bool NeedMonsterScan => _needMonsterScan;
+
+    public void ClearMonsterScan() => _needMonsterScan = false;
+
     /// <summary>boss击倒（各层选门/转盘下底 + 额外怪成功）</summary>
     public void BossDefeated(string tier, bool isZp, bool isElephant)
     {
@@ -506,7 +514,7 @@ public class TreasureData
     [Serializable]
     public class SessionState
     {
-        public int MapNum, GreenMapNum, PortalNum, BottomNum, TempleNum;
+        public int MapNum, GreenMapNum, PortalNum, BottomNum, TempleNum, DoorNum;
         public double Gil, WorkMoney, TeleportCost, MapPurchaseCost;
         public int OnionSuccess, OnionFail, TuanSuccess, TuanFail, ElephantSuccess, ElephantFail;
         public Dictionary<string, int> Items = new();
@@ -521,7 +529,7 @@ public class TreasureData
 
     public SessionState ExportState() => new()
     {
-        MapNum = MapNum, GreenMapNum = GreenMapNum, PortalNum = PortalNum, BottomNum = BottomNum, TempleNum = TempleNum,
+        MapNum = MapNum, GreenMapNum = GreenMapNum, PortalNum = PortalNum, BottomNum = BottomNum, TempleNum = TempleNum, DoorNum = DoorNum,
         Gil = Gil, WorkMoney = WorkMoney, TeleportCost = TeleportCost, MapPurchaseCost = MapPurchaseCost,
         OnionSuccess = OnionSuccess, OnionFail = OnionFail, TuanSuccess = TuanSuccess, TuanFail = TuanFail,
         ElephantSuccess = ElephantSuccess, ElephantFail = ElephantFail,
@@ -535,7 +543,7 @@ public class TreasureData
 
     public void ImportState(SessionState s)
     {
-        MapNum = s.MapNum; GreenMapNum = s.GreenMapNum; PortalNum = s.PortalNum; BottomNum = s.BottomNum; TempleNum = s.TempleNum;
+        MapNum = s.MapNum; GreenMapNum = s.GreenMapNum; PortalNum = s.PortalNum; BottomNum = s.BottomNum; TempleNum = s.TempleNum; DoorNum = s.DoorNum;
         Gil = s.Gil; WorkMoney = s.WorkMoney; TeleportCost = s.TeleportCost; MapPurchaseCost = s.MapPurchaseCost;
         OnionSuccess = s.OnionSuccess; OnionFail = s.OnionFail; TuanSuccess = s.TuanSuccess; TuanFail = s.TuanFail;
         ElephantSuccess = s.ElephantSuccess; ElephantFail = s.ElephantFail;
@@ -643,6 +651,8 @@ public class TreasureData
     private float? _deepMidX;
     /// <summary>副本序号计数器（第几张图，第一个副本=1，之后累加；deep_split 继承）</summary>
     private int _siteSeq;
+    /// <summary>层数变动后需扫描一次怪物记入新层（门图新规则）</summary>
+    private bool _needMonsterScan;
     private bool _cofferOpened;
     private DateTime _layerStart = DateTime.Now;
     private string? _lastLootName;
@@ -1004,6 +1014,7 @@ public class TreasureData
         _flipTime = DateTime.MinValue;
         _deepMidX = null; // 深层中门锚点：进入副本时重置，随门候选动态铆钉
         _plateMagicCount = 0;
+        _needMonsterScan = true; // 进入副本：层数变动，扫描怪物记入第 1 层
     }
 
     /// <summary>层→开放API地图注册表</summary>
@@ -1150,26 +1161,21 @@ public class TreasureData
         SiteLayerHint(_plateMagicCount, "echo");
     }
 
-    /// <summary>门图：打倒了所有敌人（分层边界，当前层结算后往下层）</summary>
-    public void SiteAllEnemiesDown()
-    {
-        if (_siteTask?.mode != "door") return;
-        ResolvePending(true);
-        _siteLayerNum++;
-        _siteLayer = new SiteLayer { layer_num = _siteLayerNum };
-        Events.Add(new TreasureEvent { Time = DateTime.Now, Type = TreasureEventType.FloorReached, Description = $"抵达第{_siteLayerNum}层" });
-        _siteWaiting = false;
-    }
-
-    /// <summary>门图：打开了通往第N区的大门（按数字校准层号为 N）</summary>
+    /// <summary>门图：打开了通往第N区的大门（换层到 N、累计开门数、层数变动后扫描怪物记入新层）</summary>
     public void SiteDoorGateNumber(int n)
     {
         if (_siteTask?.mode != "door") return;
         if (n < 1) return;
+        DoorNum++;
         if (_siteLayer != null && _siteLayer.layer_num != n)
         {
-            _siteLayer.layer_num = n;
+            // 层数变动：结算当前层，换到第 N 层
+            ResolvePending(true);
             _siteLayerNum = n;
+            _siteLayer = new SiteLayer { layer_num = n };
+            Events.Add(new TreasureEvent { Time = DateTime.Now, Type = TreasureEventType.FloorReached, Description = $"抵达第{n}层" });
+            _siteWaiting = false;
+            _needMonsterScan = true; // 层数变动后扫描怪物记入新层
         }
     }
 

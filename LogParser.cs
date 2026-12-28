@@ -88,8 +88,6 @@ public class LogParser : IDisposable
     private static readonly Regex FinalUnlock = new(@"^(最终区|最终闸区)的封锁解除了……$", RegexOptions.Compiled);
     // 选门位置记录1 / 门图层号（打开了通往第N区的大门）
     private static readonly Regex DoorPos = new(@"^(打开了通往|距)第(?<pos>[^闸]+?)闸?区(的大门！|被封锁还有)", RegexOptions.Compiled);
-    // 门图分层边界：打倒了所有敌人
-    private static readonly Regex AllEnemiesDownRx = new(@"打倒了所有敌人", RegexOptions.Compiled);
     // 全神殿计算 / 2.层数记录
     private static readonly Regex FloorRitual = new(@"(发动了)?(?<yishi>下级召唤|小梦怡情|中级召唤|中梦悦性|上级召唤|大梦安神|召唤式变动|特殊召唤|奇梦抚心|召唤失败)(，|！)", RegexOptions.Compiled);
     // 各层下底boss
@@ -465,12 +463,6 @@ public class LogParser : IDisposable
             if (RecentDup(text)) return;
             _data.SitePlateOpen();   // 神殿召唤魔法阵启动 → 换层
             _data.SitePlateMagic();  // 递增 echo 层数信号（交替验证）
-            return;
-        }
-        if (AllEnemiesDownRx.IsMatch(text))
-        {
-            if (RecentDup(text)) return;
-            _data.SiteAllEnemiesDown(); // 门图分层边界（打倒了所有敌人）
             return;
         }
         if (GreedRx.IsMatch(text))

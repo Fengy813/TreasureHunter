@@ -11,6 +11,7 @@ using Dalamud.Interface.Windowing;
 using Dalamud.Plugin;
 using Dalamud.Plugin.Services;
 using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
 
 namespace TreasureHunter;
 
@@ -79,14 +80,17 @@ public sealed class Plugin : IDalamudPlugin
     private SettingsWindow _settingsWindow = null!;
     private FloatBallWindow _floatBall = null!;
 
-    // 配置文件路径
-    private readonly string _configPath;
+    // 配置文件路径（按账号区分 / 全账号同步）
+    private string _configPath;
+    private readonly string _contentId;
+    private readonly string _globalPath;
 
     public Plugin(
         IDalamudPluginInterface pluginInterface,
         ICommandManager commandManager,
         IChatGui chatGui,
         IClientState clientState,
+        IPlayerState playerState,
         IPluginLog log,
         IDataManager dataManager,
         IObjectTable objectTable,
@@ -113,10 +117,10 @@ public sealed class Plugin : IDalamudPlugin
         _ballTexture = textureProvider.GetFromManifestResource(asm, "TreasureHunter.Assets.ball.png");
         _iconTexture = textureProvider.GetFromManifestResource(asm, "TreasureHunter.Assets.icon.png");
 
-        // 配置文件路径
-        _configPath = Path.Combine(
-            _pluginInterface.ConfigDirectory.FullName,
-            "treasureHunter.json");
+        // 账号识别码 + 配置路径（按账号区分 / 全账号同步）
+        _contentId = playerState.ContentId.ToString("X16");
+        _globalPath = Path.Combine(_pluginInterface.ConfigDirectory.FullName, "treasureHunter_global.json");
+        _configPath = ResolveConfigPath(LoadGlobalSyncFlag());
 
         // 加载配置
         _config = LoadConfig();
@@ -174,10 +178,9 @@ public sealed class Plugin : IDalamudPlugin
         _windowSystem.AddWindow(_settingsWindow);
         _windowSystem.AddWindow(_floatBall);
 
-        _settingsWindow.IsOpen = _config.SettingsWindowVisible;
-
-        // 监听主面板折叠（悬浮球始终显示，不随主窗口消失）
-        _mainWindow.IsOpen = _config.MainWindowVisible;
+        // 每次开游戏默认窗口全关；悬浮球始终显示，停留在最后记录位置
+        _settingsWindow.IsOpen = false;
+        _mainWindow.IsOpen = false;
         _floatBall.IsOpen = true;
 
         // 初始化日志解析器
@@ -229,6 +232,39 @@ public sealed class Plugin : IDalamudPlugin
 
     #region 配置管理
 
+    /// <summary>读取全账号同步开关（存全局文件，跨账号共享）</summary>
+    private bool LoadGlobalSyncFlag()
+    {
+        try
+        {
+            if (File.Exists(_globalPath))
+            {
+                var jo = JObject.Parse(File.ReadAllText(_globalPath));
+                return jo["SyncAllAccounts"]?.Value<bool>() ?? false;
+            }
+        }
+        catch { }
+        return false;
+    }
+
+    private void SaveGlobalSyncFlag(bool sync)
+    {
+        try
+        {
+            File.WriteAllText(_globalPath, JsonConvert.SerializeObject(new { SyncAllAccounts = sync }, Formatting.Indented), Encoding.UTF8);
+        }
+        catch { }
+    }
+
+    /// <summary>按账号开关解析配置路径：同步=全局文件；区分=账号文件</summary>
+    private string ResolveConfigPath(bool sync)
+    {
+        var dir = _pluginInterface.ConfigDirectory.FullName;
+        return sync
+            ? Path.Combine(dir, "treasureHunter.json")
+            : Path.Combine(dir, $"treasureHunter_{_contentId}.json");
+    }
+
     private Configuration LoadConfig()
     {
         try
@@ -249,14 +285,19 @@ public sealed class Plugin : IDalamudPlugin
                     config.Version = 2;
                 }
                 if (config.Theme > 2) config.Theme = 0; // 旧主题迁移到主题1
-                // 小队提示默认文本追加音效 <1><2><3>：仅当仍为旧默认值（用户未自定义）时更新
+                // 提示默认文本追加音效 <se.6>：仅当仍为旧默认值（用户未自定义）时更新
                 var freshText = new Configuration();
-                if (config.RollText == "roll一下点/捡皮袋/宝箱!") config.RollText = freshText.RollText;
-                if (config.DoorGlowText == "{door}{door}{door}！！") config.DoorGlowText = freshText.DoorGlowText;
-                if (config.DutyEndText == "完成地图数: {maps}　绿图: {green}　洞: {portals}　底: {bottoms}")
+                if (config.RollText == "roll一下点/捡皮袋/宝箱!" || config.RollText == "roll一下点/捡皮袋/宝箱!<1><2><3>")
+                    config.RollText = freshText.RollText;
+                if (config.DoorGlowText == "{door}{door}{door}！！" || config.DoorGlowText == "{door}{door}{door}！！<1><2><3>")
+                    config.DoorGlowText = freshText.DoorGlowText;
+                if (config.DutyEndText == "完成地图数: {maps}　绿图: {green}　洞: {portals}　底: {bottoms}"
+                    || config.DutyEndText == "完成地图数: {maps}　绿图: {green}　洞: {portals}　底: {bottoms}<1><2><3>")
                     config.DutyEndText = freshText.DutyEndText;
-                if (config.DicePartyText == "选门骰子({choices}选1): {result}") config.DicePartyText = freshText.DicePartyText;
+                if (config.DicePartyText == "选门骰子({choices}选1): {result}" || config.DicePartyText == "选门骰子({choices}选1): {result}<1><2><3>")
+                    config.DicePartyText = freshText.DicePartyText;
                 config.SiteUploadEnabled = false; // 测试期硬锁上传
+                config.SyncAllAccounts = LoadGlobalSyncFlag();
                 return config;
             }
         }
@@ -271,6 +312,10 @@ public sealed class Plugin : IDalamudPlugin
     {
         try
         {
+            // 按开关重新解析路径，并保存全局开关
+            _configPath = ResolveConfigPath(_config.SyncAllAccounts);
+            SaveGlobalSyncFlag(_config.SyncAllAccounts);
+
             var dir = Path.GetDirectoryName(_configPath);
             if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir))
                 Directory.CreateDirectory(dir);
@@ -457,33 +502,15 @@ public sealed class Plugin : IDalamudPlugin
         {
             _lastWlMap = _data.SiteMapId;
             _data.MergeSpecialWhitelist(_api.GetAllowedSpecials(_lastWlMap));
-            FullSnapshotMonsters(); // 新副本：全量收录在场系统怪，差集不再漏存量怪
+        }
+        // 层数变动后扫描一次怪物记入新层（门图新规则：每层划分区间，区间内敌人记入该层）
+        if (_data.NeedMonsterScan)
+        {
+            _data.ClearMonsterScan();
+            FullSnapshotMonsters();
         }
         if ((DateTime.Now - _lastRec).TotalMilliseconds < 200) return;
         _lastRec = DateTime.Now;
-
-        // ── 怪物感知：物体表差集为可靠主采信；Hook/网络包为可选增强，差异仅提醒 ──
-        _monsterDetector.Tick();
-        foreach (var w in _monsterDetector.DrainWarnings())
-        {
-            if ((DateTime.Now - _lastChannelWarn).TotalSeconds < 5) continue;
-            _lastChannelWarn = DateTime.Now;
-            _chatGui.Print($"[挖宝会计] 通道提醒: {w}");
-            break;
-        }
-        var npcs = _monsterDetector.DrainConsensus();
-        foreach (var npc in npcs)
-        {
-            if (string.IsNullOrEmpty(npc.Name)) continue;
-            // ②可能早于物体表入表；有名字即按 BattleNpc 规则过滤（ID前缀4/无主人）
-            if (npc.Kind != 0 && npc.Kind != (byte)Dalamud.Game.ClientState.Objects.Enums.ObjectKind.BattleNpc)
-                continue;
-            var name = npc.Name;
-            if (_data.IsSpecialName(name)) _data.SiteSpecial(name, npc.ObjectId);
-            // 普通怪：ObjectId 前缀 4 且非玩家召唤物（OwnerId 高字节=1 为玩家拥有；系统怪 ownerId=0xE0000000/0）
-            else if (((uint)npc.ObjectId >> 28) == 4 && (npc.OwnerId >> 28) != 1)
-                _data.SiteMonsterAny(name, npc.ObjectId);
-        }
         // 额外的门/目标检测仍走 ObjectTable 全表遍历
         try
         {
@@ -689,9 +716,18 @@ public sealed class Plugin : IDalamudPlugin
     }
     #endregion
 
+    /// <summary>转义队伍成员引用占位符：把 &lt;1&gt;~&lt;8&gt; 换成全角尖括号，避免被 FF14 识别为小队成员名，按字符原样发送</summary>
+    private static string EscapeMemberRefs(string text)
+    {
+        for (int i = 1; i <= 8; i++)
+            text = text.Replace($"<{i}>", $"＜{i}＞");
+        return text;
+    }
+
     /// <summary>发送小队消息：邮差优先，失败回退默语+剪贴板</summary>
     public void SendParty(string text)
     {
+        text = EscapeMemberRefs(text);
         switch (_config.SendBackend)
         {
             case 1:
@@ -741,6 +777,7 @@ public sealed class Plugin : IDalamudPlugin
     /// <summary>提醒发送：0默语 1小队</summary>
     public void SendReminder(int channel, string text)
     {
+        text = EscapeMemberRefs(text);
         if (channel == 1) SendParty(text);
         else _chatGui.Print($"[挖宝会计] {text}");
     }
@@ -774,12 +811,12 @@ public sealed class Plugin : IDalamudPlugin
 
         var combo = cur.monster;
         if (specials.Count > 0) combo += "+" + string.Join("+", specials.Select(s => s.name));
-        var top = stats[0]; // Wilson 95% 置信下界最高者
+        var top = stats[0]; // Wilson 95% 置信下界最高者（观测站默认排序）
         // 各门按左/中/右固定顺序列出置信下界（Wilson 95%）
         var doorRates = string.Join(" ", stats
             .OrderBy(s => s.Door == "左" ? 0 : s.Door == "中" ? 1 : s.Door == "右" ? 2 : 3)
             .Select(s => $"{s.Door}门{s.Wilson * 100:F1}%"));
-        var msg = $"[挖宝会计] 第{cur.layer_num}层 {combo}，推荐{top.Door}门，样本{top.Total}，各门下界 {doorRates}";
+        var msg = $"[挖宝会计] 第{cur.layer_num}层 {combo}，推荐{top.Door}门（置信下界{top.Wilson * 100:F1}%），样本{top.Total}，各门 置信下界 {doorRates}";
         if (_config.DoorAdviceChannel == 1) _nativeQueue.Enqueue(msg);
         else SendForecast(msg);
         _lastDoorAdviceAt = now;

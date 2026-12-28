@@ -391,7 +391,7 @@ public class SiteApi
                 var resp = await Http.GetAsync(url);
                 if (!resp.IsSuccessStatusCode) break; // 该层不存在，停止
                 var html = await resp.Content.ReadAsStringAsync();
-                var parsed = ParseLayerOverall(html);
+                var parsed = ParseLayerHtml(html);
                 if (parsed == null) continue;
                 var maps = Recommend!["maps"] as JObject;
                 var m = maps![mapId] as JObject ?? new JObject();
@@ -437,6 +437,88 @@ public class SiteApi
             return doors.Count > 0 ? new JObject { ["overall_doors"] = doors } : null;
         }
         catch { return null; }
+    }
+
+    /// <summary>解析 layer.php：同时返回 overall_doors 与 combos（怪物组合 → 各门）</summary>
+    private static JObject? ParseLayerHtml(string html)
+    {
+        var overall = ParseLayerOverall(html);
+        var combos = ParseLayerCombos(html);
+        if (overall == null && combos == null) return null;
+        var result = new JObject();
+        if (overall != null && overall["overall_doors"] != null) result["overall_doors"] = overall["overall_doors"];
+        if (combos != null) result["combos"] = combos;
+        return result;
+    }
+
+    /// <summary>解析 layer.php 怪物组合细分：组合名 → 各门 {n, wins}（combos 结构，与 recommend.php 同构）</summary>
+    private static JObject? ParseLayerCombos(string html)
+    {
+        try
+        {
+            var text = Regex.Replace(html, @"<(script|style)[^>]*>.*?</\1>", "\n", RegexOptions.Singleline | RegexOptions.IgnoreCase);
+            text = Regex.Replace(text, @"<br\s*/?>", "\n", RegexOptions.IgnoreCase);
+            text = Regex.Replace(text, @"</(?:p|div|h[1-6]|li|tr)>", "\n", RegexOptions.IgnoreCase);
+            text = Regex.Replace(text, @"<[^>]+>", "");
+            text = WebUtility.HtmlDecode(text);
+
+            var combos = new JObject();
+            var doorRx = new Regex(@"(左门|中门|右门)");
+            var comboRx = new Regex(@"([^\n]+?)\s*\n\s*n=(\d+)\s*成功\s*(\d+)");
+
+            var doorMatches = doorRx.Matches(text);
+            var comboMatches = comboRx.Matches(text);
+            int doorIdx = 0;
+            string currentDoor = "";
+            foreach (Match cm in comboMatches)
+            {
+                while (doorIdx < doorMatches.Count && doorMatches[doorIdx].Index < cm.Index)
+                {
+                    currentDoor = doorMatches[doorIdx].Groups[1].Value switch { "左门" => "左", "中门" => "中", "右门" => "右", _ => "" };
+                    doorIdx++;
+                }
+                if (currentDoor == "") continue;
+
+                var comboName = cm.Groups[1].Value.Trim();
+                int n = int.Parse(cm.Groups[2].Value);
+                int wins = int.Parse(cm.Groups[3].Value);
+                var (monster, specials) = SplitCombo(comboName);
+                if (string.IsNullOrEmpty(monster) || monster == "未知") continue; // 跳过"未知"（无代表怪）
+                var comboKey = BuildComboKey(monster, specials);
+
+                var comboObj = combos[comboKey] as JObject ?? new JObject();
+                var doors = comboObj["doors"] as JObject ?? new JObject();
+                doors[currentDoor] = new JObject { ["n"] = n, ["wins"] = wins };
+                comboObj["doors"] = doors;
+                combos[comboKey] = comboObj;
+            }
+            return combos.Count > 0 ? combos : null;
+        }
+        catch { return null; }
+    }
+
+    /// <summary>拆分组合名 "怪物+特殊怪1+特殊怪2..." → (monster, specials 含数量)</summary>
+    private static (string monster, List<(string name, int count)> specials) SplitCombo(string comboName)
+    {
+        var parts = comboName.Split('+');
+        var monster = parts.Length > 0 ? parts[0].Trim() : "";
+        var dict = new Dictionary<string, int>();
+        for (int i = 1; i < parts.Length; i++)
+        {
+            var s = parts[i].Trim();
+            if (string.IsNullOrEmpty(s)) continue;
+            dict.TryGetValue(s, out var c);
+            dict[s] = c + 1;
+        }
+        return (monster, dict.Select(kv => (kv.Key, kv.Value)).ToList());
+    }
+
+    /// <summary>构造 comboKey：无特殊怪=monster；有特殊怪=monster|specialsJson（与 recommend.php 查询键一致）</summary>
+    private static string BuildComboKey(string monster, List<(string name, int count)> specials)
+    {
+        if (specials.Count == 0) return monster;
+        var norm = specials.OrderBy(s => s.name).Select(s => new JObject { ["name"] = s.name, ["count"] = s.count });
+        return monster + "|" + JsonConvert.SerializeObject(norm, Formatting.None);
     }
 
     public record DoorStat(string Door, int Total, int Success, double Rate, double Wilson);

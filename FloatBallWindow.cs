@@ -49,7 +49,8 @@ public class FloatBallWindow : Window, IDisposable
         _tex = tex;
         _onDice = onDice;
 
-        Position = new Vector2(400, 300);
+        // 悬浮球停留在最后记录的位置（按账号区分）
+        Position = new Vector2(_config.FloatBallX, _config.FloatBallY);
         PositionCondition = ImGuiCond.FirstUseEver;
 
         RespectCloseHotkey = false;
@@ -154,6 +155,8 @@ public class FloatBallWindow : Window, IDisposable
             _dbl = true;
             _edge = 0;
             Position = new Vector2(400, 300);
+            _config.FloatBallX = 400;
+            _config.FloatBallY = 300;
         }
 
         // 次级彩蛋：右键掷二选一骰子，Ctrl+右键三选一
@@ -180,7 +183,7 @@ public class FloatBallWindow : Window, IDisposable
 
         if (ImGui.IsItemDeactivated())
         {
-            if (_moved) SnapToEdge();
+            if (_moved) { SnapToEdge(); SavePosition(); }
             else if (!_dbl && !_right)
                 _onClickExpand();
             _moved = false;
@@ -219,6 +222,14 @@ public class FloatBallWindow : Window, IDisposable
             p.Y = Math.Clamp(p.Y, m, ds.Y - s - m);
             ImGui.SetWindowPos(p);
         }
+    }
+
+    /// <summary>保存当前悬浮球位置到配置（最后记录位置，按账号区分）</summary>
+    private void SavePosition()
+    {
+        var p = ImGui.GetWindowPos();
+        _config.FloatBallX = p.X;
+        _config.FloatBallY = p.Y;
     }
 
     private ISharedImmediateTexture ResolveBall()
