@@ -1014,7 +1014,7 @@ public class TreasureData
         _flipTime = DateTime.MinValue;
         _deepMidX = null; // 深层中门锚点：进入副本时重置，随门候选动态铆钉
         _plateMagicCount = 0;
-        _needMonsterScan = true; // 进入副本：层数变动，扫描怪物记入第 1 层
+        _needMonsterScan = mode == "door"; // 门图：进入副本扫描怪物记入第 1 层（神殿用实时差集）
     }
 
     /// <summary>层→开放API地图注册表</summary>

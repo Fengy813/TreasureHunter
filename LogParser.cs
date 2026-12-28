@@ -53,7 +53,7 @@ public class LogParser : IDisposable
     private static readonly Regex RecruitSet = new(@"^招募(内容)?(：|:| )(?<text>.*)$", RegexOptions.Compiled);
     // 查询
     private static readonly Regex QueryCmd = new(@"^((挖宝|掉落|寻宝)(查询|统计)|(查询|统计)(挖宝|掉落|寻宝))$", RegexOptions.Compiled);
-    // 记录工资
+    // 记录交易收钱（对方给钱给我 → 收入）
     private static readonly Regex WageReceived = new(@"^从对方那里收到了(?<g>[\d,]+)金币。$", RegexOptions.Compiled);
     // 记录金币
     private static readonly Regex GilReceived = new(@"^获得了(?<g>[\d,]+)金币。$", RegexOptions.Compiled);
@@ -232,11 +232,11 @@ public class LogParser : IDisposable
             return;
         }
 
-        // ---- 记录工资 ----
+        // ---- 记录交易收钱（对方给钱给我 → 记为收入，不再是工资支出）----
         var wage = WageReceived.Match(text);
         if (wage.Success)
         {
-            _data.AddWorkMoney(ParseGil(wage.Groups["g"].Value));
+            _data.AddGil(ParseGil(wage.Groups["g"].Value));
             return;
         }
 

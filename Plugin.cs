@@ -503,8 +503,32 @@ public sealed class Plugin : IDalamudPlugin
             _lastWlMap = _data.SiteMapId;
             _data.MergeSpecialWhitelist(_api.GetAllowedSpecials(_lastWlMap));
         }
-        // 层数变动后扫描一次怪物记入新层（门图新规则：每层划分区间，区间内敌人记入该层）
-        if (_data.NeedMonsterScan)
+        // 怪物记录：
+        // 门图(door)=层数变动后扫描一次（每层划分区间，区间内敌人记入该层）
+        // 神殿(plate)=实时差集识别（原规则，全程逐帧识别）
+        if (_data.SiteModePlate)
+        {
+            _monsterDetector.Tick();
+            foreach (var w in _monsterDetector.DrainWarnings())
+            {
+                if ((DateTime.Now - _lastChannelWarn).TotalSeconds < 5) continue;
+                _lastChannelWarn = DateTime.Now;
+                _chatGui.Print($"[挖宝会计] 通道提醒: {w}");
+                break;
+            }
+            var npcs = _monsterDetector.DrainConsensus();
+            foreach (var npc in npcs)
+            {
+                if (string.IsNullOrEmpty(npc.Name)) continue;
+                if (npc.Kind != 0 && npc.Kind != (byte)Dalamud.Game.ClientState.Objects.Enums.ObjectKind.BattleNpc)
+                    continue;
+                var name = npc.Name;
+                if (_data.IsSpecialName(name)) _data.SiteSpecial(name, npc.ObjectId);
+                else if (((uint)npc.ObjectId >> 28) == 4 && (npc.OwnerId >> 28) != 1)
+                    _data.SiteMonsterAny(name, npc.ObjectId);
+            }
+        }
+        else if (_data.NeedMonsterScan)
         {
             _data.ClearMonsterScan();
             FullSnapshotMonsters();
