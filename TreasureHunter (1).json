@@ -1,0 +1,18 @@
+{
+  "Author": "牧上小牧",
+  "Name": "挖宝会计",
+  "InternalName": "TreasureHunter",
+  "AssemblyVersion": "1.20.16.0",
+  "Description": "FF14 国服挖宝会计插件 - 不开 ACT 也能完整统计。\n\n功能:\n- 自动识别挖宝事件（地图/魔纹/下底/神殿/掉落）\n- 本次副本记录（逐层）：怪物/特殊怪/战利品/选门/成败，保留最近 50 次\n- 转盘召唤与开门结果实时预测（网络包 + 观测站选门样本建议）\n- 工资计算、盈亏统计、分段结算\n- 自定义物品价格、特殊掉落物、奖励工资\n- 挖宝查询报表（输出项目可自定义开关）\n- 发送至小队（邮差/内置原生）",
+  "ApplicableVersion": "any",
+  "RepoUrl": "",
+  "Tags": ["treasure", "map", "accounting", "挖宝", "会计"],
+  "DalamudApiLevel": 15,
+  "LoadRequiredState": 0,
+  "LoadSync": false,
+  "CanUnloadAsync": false,
+  "LoadPriority": 0,
+  "IconUrl": "Assets/icon.png",
+  "Punchline": "挖宝会计 - 挖宝自动统计与盈亏计算",
+  "AcceptsFeedback": true
+}
