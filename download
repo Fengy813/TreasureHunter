@@ -1,0 +1,29 @@
+# Build results
+bin/
+obj/
+out/
+# 注意：dist/ 是 CI 发布源（release.yml 从 dist 打包），必须入库，不可忽略
+
+# IDE
+.vs/
+.vscode/
+.idea/
+*.user
+*.suo
+
+# NuGet
+packages.lock.json
+*.nupkg
+
+# OS
+Thumbs.db
+Desktop.ini
+.DS_Store
+
+# Local tooling / sandbox artifacts
+.dotnetcli/
+.fakeappdata/
+.nuget/
+acl-recovery/
+release-stage/
+TreasureHunter-release.zip
